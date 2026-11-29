@@ -7,7 +7,7 @@ import (
 
 // credential patterns compiled once.
 var (
-	pemBlock      = regexp.MustCompile(`(?is)-----BEGIN.*?PRIVATE KEY-----\s*(?:.*?\s*)*?-----END.*?PRIVATE KEY-----`)
+	pemBlock      = regexp.MustCompile(`(?is)-----BEGIN[^\r\n]*PRIVATE KEY-----.*?-----END[^\r\n]*PRIVATE KEY-----`)
 	openAIKey     = regexp.MustCompile(`\bsk-(?:(?:proj|ant|live|test)-)?[a-zA-Z0-9_-]{20,}`)
 	githubClassic = regexp.MustCompile(`ghp_[a-zA-Z0-9]{36}`)
 	githubFG      = regexp.MustCompile(`github_pat_[a-zA-Z0-9_]{22,}`)
@@ -34,21 +34,70 @@ func redactBytes(data []byte) []byte {
 	return []byte(s)
 }
 
+func hasAnySubstr(s string, needles ...string) bool {
+	for _, n := range needles {
+		if strings.Contains(s, n) {
+			return true
+		}
+	}
+	return false
+}
+
 // redactString replaces known credential patterns in s.
+// Every regex is gated behind a mathematically necessary literal pre-check so benign text
+// skips regex NFA execution entirely without missing any match.
 func redactString(s string) string {
-	s = pemBlock.ReplaceAllString(s, "[REDACTED: private key]")
-	s = openAIKey.ReplaceAllString(s, "[REDACTED: credential]")
-	s = githubClassic.ReplaceAllString(s, "[REDACTED: credential]")
-	s = githubFG.ReplaceAllString(s, "[REDACTED: credential]")
-	s = awsKey.ReplaceAllString(s, "[REDACTED: credential]")
-	s = slackToken.ReplaceAllString(s, "[REDACTED: credential]")
-	s = jwtShape.ReplaceAllString(s, "[REDACTED: jwt]")
-	s = authHeader.ReplaceAllString(s, "[REDACTED: auth header]")
-	s = secretRef.ReplaceAllString(s, "[REDACTED: secret ref]")
-	s = envExport.ReplaceAllString(s, "[REDACTED: env export]")
-	s = envLine.ReplaceAllString(s, "[REDACTED: env]")
-	s = jsonValue.ReplaceAllString(s, `"$1": "[REDACTED: credential]"`)
-	s = keyValue.ReplaceAllString(s, "$1=[REDACTED: credential]")
+	if s == "" {
+		return s
+	}
+	if strings.Contains(s, "-----") {
+		s = pemBlock.ReplaceAllString(s, "[REDACTED: private key]")
+	}
+	if strings.Contains(s, "sk-") {
+		s = openAIKey.ReplaceAllString(s, "[REDACTED: credential]")
+	}
+	if strings.Contains(s, "ghp_") {
+		s = githubClassic.ReplaceAllString(s, "[REDACTED: credential]")
+	}
+	if strings.Contains(s, "github_pat_") {
+		s = githubFG.ReplaceAllString(s, "[REDACTED: credential]")
+	}
+	if strings.Contains(s, "AKIA") {
+		s = awsKey.ReplaceAllString(s, "[REDACTED: credential]")
+	}
+	if strings.Contains(s, "xox") {
+		s = slackToken.ReplaceAllString(s, "[REDACTED: credential]")
+	}
+	if strings.Contains(s, "eyJ") {
+		s = jwtShape.ReplaceAllString(s, "[REDACTED: jwt]")
+	}
+	hasColon := strings.IndexByte(s, ':') >= 0
+	hasEq := strings.IndexByte(s, '=') >= 0
+	if !hasColon && !hasEq {
+		return s
+	}
+	if hasColon && strings.Contains(s, "op://") {
+		s = secretRef.ReplaceAllString(s, "[REDACTED: secret ref]")
+	}
+	lower := strings.ToLower(s)
+	hasSecretWord := hasAnySubstr(lower, "key", "token", "secret", "pass")
+	if hasColon && (hasSecretWord || hasAnySubstr(lower, "auth", "cookie")) {
+		s = authHeader.ReplaceAllString(s, "[REDACTED: auth header]")
+	}
+	if hasEq {
+		if hasAnySubstr(lower, "export", "set") {
+			s = envExport.ReplaceAllString(s, "[REDACTED: env export]")
+		}
+		if strings.Contains(lower, "_key") {
+			s = envLine.ReplaceAllString(s, "[REDACTED: env]")
+		}
+	}
+	if hasColon && hasSecretWord && strings.IndexByte(s, '"') >= 0 {
+		s = jsonValue.ReplaceAllString(s, `"$1": "[REDACTED: credential]"`)
+	}
+	if hasEq && hasSecretWord {
+		s = keyValue.ReplaceAllString(s, "$1=[REDACTED: credential]")
+	}
 	return s
 }
 

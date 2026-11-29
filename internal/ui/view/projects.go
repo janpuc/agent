@@ -3,6 +3,7 @@ package view
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -176,11 +177,59 @@ type taskBriefMeta struct {
 	Title  string
 }
 
+// CountOpenTasks returns the number of non-closed tasks in one project without reading
+// BRIEF.md when .agent/tasks/<id>/meta.json already records status.
+func CountOpenTasks(h Host, projectName string) int {
+	if !registry.ValidName(projectName) {
+		return 0
+	}
+	folder := filepath.Join(h.Root, projectName)
+	anchor, err := NewAnchor(folder)
+	if err != nil {
+		return 0
+	}
+	entries, err := anchor.ReadDir("tasks")
+	if err != nil {
+		return 0
+	}
+	open := 0
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		id := entry.Name()
+		if !workspace.ValidTicket(id) && !workspace.ValidSlug(id) {
+			continue
+		}
+		if meta, err := readTaskMetaFile(folder, id); err == nil && meta.Status != "" {
+			if meta.Status != "closed" {
+				open++
+			}
+			continue
+		}
+		if brief, err := readTaskBrief(anchor, filepath.Join("tasks", id, "BRIEF.md")); err == nil && brief.Status == "closed" {
+			continue
+		}
+		open++
+	}
+	return open
+}
+
 // readTaskBrief reads the leading YAML front matter and title from a task's BRIEF.md.
 // Only a --- on the first line opens front matter, so a Markdown horizontal rule in the body
-// never restarts front-matter parsing.
+// never restarts front-matter parsing. Results are cached by (size, mtime) on a pinned handle.
 func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
-	data, err := anchor.ReadFile(path, 16<<10)
+	file, info, err := anchor.openRegular(path)
+	if err != nil {
+		return taskBriefMeta{}, err
+	}
+	defer file.Close()
+	stamp := stampFromStat(info.Size(), info.ModTime())
+	cacheKey := anchor.root + "/" + path
+	if cached, ok := briefCache.get(cacheKey, stamp); ok {
+		return cached, nil
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 16<<10))
 	if err != nil {
 		return taskBriefMeta{}, err
 	}
@@ -227,11 +276,42 @@ func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
 		meta.Title = string(runes[:240])
 	}
 	meta.Ticket, meta.Status, meta.Title = redactString(meta.Ticket), redactString(meta.Status), redactString(meta.Title)
+	briefCache.set(cacheKey, stamp, meta)
 	return meta, nil
 }
 
+// readNotePreview reads a bounded, clipped, redacted preview of a markdown note, cached by
+// (size, mtime) on a pinned handle so project detail never re-redacts unchanged notes.
+func readNotePreview(anchor Anchor, rel string, maxRunes int) (string, error) {
+	file, info, err := anchor.openRegular(rel)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	stamp := stampFromStat(info.Size(), info.ModTime())
+	cacheKey := fmt.Sprintf("%s/%s#%d", anchor.root, rel, maxRunes)
+	if cached, ok := noteCache.get(cacheKey, stamp); ok {
+		return cached, nil
+	}
+	maxBytes := int64(maxRunes*4 + 256)
+	if maxBytes > 16<<10 {
+		maxBytes = 16 << 10
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxBytes))
+	if err != nil {
+		return "", err
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	if runes := []rune(text); len(runes) > maxRunes {
+		text = strings.TrimRight(string(runes[:maxRunes]), " \t\n")
+	}
+	redacted := redactString(text)
+	noteCache.set(cacheKey, stamp, redacted)
+	return redacted, nil
+}
+
 // ListProjectNotes lists allowlisted notes for a project (PROJECT.md, STATE.md and knowledge
-// topic pages), redacted and bounded.
+// topic pages), clipped before redaction and stat-cached.
 func ListProjectNotes(h Host, projectName string) ([]NoteRecord, error) {
 	if !registry.ValidName(projectName) {
 		return nil, fmt.Errorf("invalid project name %q", projectName)
@@ -258,14 +338,18 @@ func ListProjectNotes(h Host, projectName string) ([]NoteRecord, error) {
 	}
 	var notes []NoteRecord
 	for _, rel := range paths {
-		content, err := anchor.ReadMarkdown(rel)
+		limit := 2400
+		if strings.HasPrefix(rel, "notes/knowledge/") {
+			limit = 600
+		}
+		content, err := readNotePreview(anchor, rel, limit)
 		if err != nil {
 			continue
 		}
 		notes = append(notes, NoteRecord{
 			ID:      rel,
 			Name:    filepath.Base(rel),
-			Content: redactString(content),
+			Content: content,
 			Project: projectName,
 		})
 	}
@@ -300,7 +384,21 @@ func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord 
 	}
 	records := make([]RequestRecord, 0, len(names))
 	for i := len(names) - 1; i >= 0; i-- {
-		data, err := OpenRegularFile(filepath.Join(inbox, names[i]), 32<<10)
+		full := filepath.Join(inbox, names[i])
+		file, info, err := openRegularFixed(full)
+		if err != nil {
+			continue
+		}
+		stamp := stampFromStat(info.Size(), info.ModTime())
+		if cached, ok := requestCache.get(full, stamp); ok {
+			file.Close()
+			if cached.ID != "" && cached.To == projectName {
+				records = append(records, cached)
+			}
+			continue
+		}
+		data, err := readRegular(file, 32<<10)
+		file.Close()
 		if err != nil {
 			continue
 		}
@@ -328,7 +426,11 @@ func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord 
 				kind = "request"
 			}
 		}
-		records = append(records, RequestRecord{
+		text := raw.Text
+		if runes := []rune(text); len(runes) > 300 {
+			text = string(runes[:300])
+		}
+		rec := RequestRecord{
 			ID:        raw.ID,
 			From:      raw.From,
 			To:        raw.To,
@@ -337,8 +439,10 @@ func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord 
 			InReplyTo: raw.InReplyTo,
 			Status:    raw.Status,
 			Created:   raw.Created,
-			Text:      redactString(raw.Text),
-		})
+			Text:      redactString(text),
+		}
+		requestCache.set(full, stamp, rec)
+		records = append(records, rec)
 	}
 	return records
 }

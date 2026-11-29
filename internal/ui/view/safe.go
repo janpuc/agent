@@ -55,6 +55,43 @@ func splitRelative(relative string, allowHidden bool) ([]string, error) {
 	return parts, nil
 }
 
+// openRegular opens a pinned regular file under the anchor and returns the handle and stat.
+func (a Anchor) openRegular(relative string) (*os.File, fs.FileInfo, error) {
+	if relative == "" {
+		return nil, nil, errors.New("empty path")
+	}
+	file, err := a.open(relative, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("not a regular file")
+	}
+	return file, info, nil
+}
+
+// openRegularFixed opens a fixed absolute regular file pinned from / and returns handle and stat.
+func openRegularFixed(path string) (*os.File, fs.FileInfo, error) {
+	file, err := openFixed(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("not a regular file")
+	}
+	return file, info, nil
+}
+
 // ReadFile reads a regular text file under the anchor, capped at maxBytes. It refuses
 // symlinks, hidden components, escapes, directories and non-regular files.
 func (a Anchor) ReadFile(relative string, maxBytes int64) ([]byte, error) {

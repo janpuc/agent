@@ -266,3 +266,39 @@ func TestRealShapeAttentionAndGeneration(t *testing.T) {
 		t.Fatalf("unexpected attention items: %v %+v", err, items)
 	}
 }
+
+func TestStatValidatedCachesInvalidateOnChange(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "Development")
+	proj := filepath.Join(root, "alpha")
+	os.MkdirAll(filepath.Join(proj, "tasks/t1"), 0o755)
+	os.MkdirAll(filepath.Join(proj, "notes"), 0o755)
+	briefPath := filepath.Join(proj, "tasks/t1/BRIEF.md")
+	notePath := filepath.Join(proj, "notes/STATE.md")
+	os.WriteFile(briefPath, []byte("---\nid: t1\nstatus: open\n---\n\nFirst brief title.\n"), 0o644)
+	os.WriteFile(notePath, []byte("# State\n\nFirst state.\n"), 0o644)
+	h := Host{Home: home, Name: "aether", Root: root, Registry: &registry.Registry{
+		Hosts:    map[string]registry.Host{"aether": {Root: root}},
+		Projects: map[string]registry.Project{"alpha": {Host: "aether"}},
+		Defaults: registry.Defaults{Host: "aether"},
+	}}
+	tasks, err := ListTasks(h, "alpha")
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "First brief title." {
+		t.Fatalf("initial brief: %v %+v", err, tasks)
+	}
+	notes, err := ListProjectNotes(h, "alpha")
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0].Content, "First state.") {
+		t.Fatalf("initial note: %v %+v", err, notes)
+	}
+	// Mutate both files (different size and mtime) and verify zero staleness.
+	os.WriteFile(briefPath, []byte("---\nid: t1\nstatus: open\n---\n\nUpdated brief title here.\n"), 0o644)
+	os.WriteFile(notePath, []byte("# State\n\nUpdated state content here.\n"), 0o644)
+	tasks, err = ListTasks(h, "alpha")
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "Updated brief title here." {
+		t.Fatalf("updated brief served stale: %v %+v", err, tasks)
+	}
+	notes, err = ListProjectNotes(h, "alpha")
+	if err != nil || len(notes) != 1 || !strings.Contains(notes[0].Content, "Updated state content here.") {
+		t.Fatalf("updated note served stale: %v %+v", err, notes)
+	}
+}

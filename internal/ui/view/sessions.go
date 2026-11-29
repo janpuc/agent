@@ -78,6 +78,7 @@ type ChatReader struct {
 }
 
 // NewChatReader returns a reader for the newest session file of a project or task.
+// Directory listings are cached by (dir size, dir mtime) so repeated polls avoid readdir.
 func NewChatReader(home, cwd, project, task string) (*ChatReader, error) {
 	dir := runner.SessionDir(home, cwd)
 	session := project + "-"
@@ -91,9 +92,25 @@ func NewChatReader(home, cwd, project, task string) (*ChatReader, error) {
 			session += "1"
 		}
 	}
+	var dirStamp fileStamp
+	haveDirStat := false
+	cacheKey := dir + "\x00" + session
+	if info, err := os.Lstat(dir); err == nil && info.IsDir() {
+		dirStamp = stampFromStat(info.Size(), info.ModTime())
+		haveDirStat = true
+		if cached, ok := sessionDirCache.get(cacheKey, dirStamp); ok {
+			if cached == "" {
+				return nil, fmt.Errorf("no session file for %s", session)
+			}
+			return &ChatReader{Path: cached}, nil
+		}
+	}
 	file, err := runner.SessionFile(dir, session)
 	if err != nil {
 		return nil, err
+	}
+	if haveDirStat {
+		sessionDirCache.set(cacheKey, dirStamp, file)
 	}
 	if file == "" {
 		return nil, fmt.Errorf("no session file for %s", session)
@@ -140,12 +157,25 @@ func hasToolCall(m Message) bool {
 // ReadVisiblePage returns up to limit visible chat turns ending at before (byte offset),
 // oldest first, while keeping preceding toolCall-only assistant entries so tool summaries stay
 // attached to their reply. This avoids empty pages when a session has many tool calls.
+// Results are cached by (path, before, limit) validated against live file (size, mtime).
 func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64, int64, bool, error) {
 	if limit <= 0 {
 		limit = defaultLimit
 	}
 	if limit > maxLimit {
 		limit = maxLimit
+	}
+	var fileStampVal fileStamp
+	haveStat := false
+	cacheKey := pageCacheKey{path: r.Path, before: before, limit: limit}
+	if info, err := os.Lstat(r.Path); err == nil && info.Mode().IsRegular() {
+		fileStampVal = stampFromStat(info.Size(), info.ModTime())
+		haveStat = true
+		if cached, ok := visiblePageCache.get(cacheKey, fileStampVal); ok {
+			out := make([]Message, len(cached.messages))
+			copy(out, cached.messages)
+			return out, cached.cursor, cached.nextOffset, cached.hasMore, nil
+		}
 	}
 	messages := []Message{}
 	cursor := before
@@ -171,7 +201,7 @@ func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64,
 		}
 		done := false
 		for i := len(lines) - 1; i >= 0; i-- {
-			msg, ok := parseMessage(lines[i].data, lines[i].offset)
+			msg, ok := parseVisibleLine(lines[i].data, lines[i].offset, true)
 			if !ok {
 				continue
 			}
@@ -219,6 +249,16 @@ func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64,
 	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
 		messages[i], messages[j] = messages[j], messages[i]
 	}
+	if haveStat {
+		stored := make([]Message, len(messages))
+		copy(stored, messages)
+		visiblePageCache.set(cacheKey, fileStampVal, cachedVisiblePage{
+			messages:   stored,
+			cursor:     cursor,
+			nextOffset: nextOffset,
+			hasMore:    hasMore,
+		})
+	}
 	return messages, cursor, nextOffset, hasMore, nil
 }
 
@@ -233,7 +273,7 @@ func olderVisibleMessage(path string, offset int64) (bool, error) {
 			return false, nil
 		}
 		for i := len(lines) - 1; i >= 0; i-- {
-			if msg, ok := parseMessage(lines[i].data, lines[i].offset); ok && isVisibleTurn(msg) {
+			if msg, ok := parseVisibleLine(lines[i].data, lines[i].offset, false); ok && isVisibleTurn(msg) {
 				return true, nil
 			}
 		}
@@ -242,29 +282,142 @@ func olderVisibleMessage(path string, offset int64) (bool, error) {
 	return false, nil
 }
 
+// parseVisibleLine decodes only entries relevant to ReadVisiblePage (user, assistant text and
+// toolCall names, and compaction), skipping toolResult and thinking blocks without parsing or
+// redacting them.
+func parseVisibleLine(data []byte, offset int64, redact bool) (Message, bool) {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 {
+		return Message{}, false
+	}
+	if len(data) > maxLineBytes {
+		return largePlaceholder(data, offset)
+	}
+	// Fast pre-filter before json.Unmarshal: skip toolResult and non-message session records.
+	if !bytes.Contains(data, []byte(`"message"`)) && !bytes.Contains(data, []byte(`"compaction"`)) {
+		return Message{}, false
+	}
+	if bytes.Contains(data, []byte(`"role":"toolResult"`)) || bytes.Contains(data, []byte(`"role": "toolResult"`)) {
+		return Message{}, false
+	}
+	var e sessionEntry
+	if json.Unmarshal(data, &e) != nil {
+		return Message{}, false
+	}
+	id := e.ID
+	if id == "" {
+		id = fmt.Sprintf("offset-%d", offset)
+	}
+	switch e.Type {
+	case "message":
+		var stored storedMessage
+		if json.Unmarshal(e.Message, &stored) != nil {
+			return Message{}, false
+		}
+		if stored.Role == "" || stored.Role == "system" || stored.Role == "toolResult" {
+			return Message{}, false
+		}
+		parts := buildVisibleParts(stored, redact)
+		if len(parts) == 0 {
+			return Message{}, false
+		}
+		return Message{ID: id, Role: stored.Role, Timestamp: e.Timestamp, Parts: parts}, true
+	case "compaction":
+		summary := strings.TrimSpace(e.Summary)
+		if summary == "" {
+			return Message{}, false
+		}
+		if redact {
+			summary = redactString(summary)
+		}
+		return Message{ID: id, Role: "compaction", Timestamp: e.Timestamp,
+			Parts: []Part{{Type: "text", Text: summary}}}, true
+	}
+	return Message{}, false
+}
+
+func buildVisibleParts(stored storedMessage, redact bool) []Part {
+	content := bytes.TrimSpace(stored.Content)
+	if len(content) == 0 {
+		return nil
+	}
+	clean := func(s string) string {
+		if redact {
+			return redactString(s)
+		}
+		return s
+	}
+	if content[0] == '"' {
+		var text string
+		if json.Unmarshal(content, &text) != nil || text == "" {
+			return nil
+		}
+		return []Part{{Type: "text", Text: clean(text)}}
+	}
+	var raw []storedPart
+	if json.Unmarshal(content, &raw) != nil {
+		return nil
+	}
+	switch stored.Role {
+	case "assistant":
+		var parts []Part
+		for _, part := range raw {
+			switch part.Type {
+			case "text":
+				if part.Text != "" {
+					parts = append(parts, Part{Type: "text", Text: clean(part.Text)})
+				}
+			case "toolCall":
+				parts = append(parts, Part{Type: "toolCall", Name: part.Name})
+			}
+		}
+		return parts
+	default:
+		text := textOf(raw)
+		if text == "" {
+			return nil
+		}
+		return []Part{{Type: "text", Text: clean(text)}}
+	}
+}
+
 // LatestModel scans recent session lines (then the file head) for the most recent model_change
-// entry. Returns "" when none is found.
+// entry, cached by (path, size, mtime). Returns "" when none is found.
 func (r *ChatReader) LatestModel() string {
+	var fileStampVal fileStamp
+	haveStat := false
+	if info, err := os.Lstat(r.Path); err == nil && info.Mode().IsRegular() {
+		fileStampVal = stampFromStat(info.Size(), info.ModTime())
+		haveStat = true
+		if cached, ok := latestModelCache.get(r.Path, fileStampVal); ok {
+			return cached
+		}
+	}
+	model := ""
 	lines, _, err := tailLines(r.Path, 0, 200)
 	if err == nil {
 		for i := len(lines) - 1; i >= 0; i-- {
-			if model := parseModelChange(lines[i].data); model != "" {
-				return model
+			if m := parseModelChange(lines[i].data); m != "" {
+				model = m
+				break
 			}
 		}
 	}
-	file, _, err := openRegularHandle(r.Path)
-	if err != nil {
-		return ""
-	}
-	defer file.Close()
-	head := make([]byte, 32<<10)
-	n, _ := file.Read(head)
-	model := ""
-	for _, raw := range bytes.Split(head[:n], []byte{'\n'}) {
-		if m := parseModelChange(raw); m != "" {
-			model = m
+	if model == "" {
+		file, _, err := openRegularHandle(r.Path)
+		if err == nil {
+			defer file.Close()
+			head := make([]byte, 32<<10)
+			n, _ := file.Read(head)
+			for _, raw := range bytes.Split(head[:n], []byte{'\n'}) {
+				if m := parseModelChange(raw); m != "" {
+					model = m
+				}
+			}
 		}
+	}
+	if haveStat {
+		latestModelCache.set(r.Path, fileStampVal, model)
 	}
 	return model
 }
