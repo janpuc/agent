@@ -394,7 +394,7 @@ func (h *liveHandler) taskLimit(project string) int {
 
 func (h *liveHandler) liveUsage(project string) *uiUsage {
 	observed, stale, pools, ok := h.usagePools()
-	if !ok {
+	if !ok || observed == "" {
 		return nil
 	}
 	return &uiUsage{ObservedAt: observed, Generation: h.generation(project), Stale: stale, Pools: pools}

@@ -68,18 +68,22 @@ const zone = 'Europe/Warsaw';
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const date = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' });
 const offset = new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'shortOffset' });
-export const zoneLabel = (at: string) => offset.formatToParts(new Date(at)).some(p => p.type === 'timeZoneName' && p.value === 'GMT+2') ? 'CEST' : 'CET';
-export const timeLabel = (at: string) => `${clock.format(new Date(at))}\u00a0${zoneLabel(at)}`;
+// A time the host could not give arrives as an empty string. Intl throws on an invalid date, which
+// stops the whole page, so every label reads as a dash instead.
+const valid = (at: string) => !Number.isNaN(new Date(at).getTime());
+export const zoneLabel = (at: string) => !valid(at) ? '' : offset.formatToParts(new Date(at)).some(p => p.type === 'timeZoneName' && p.value === 'GMT+2') ? 'CEST' : 'CET';
+export const timeLabel = (at: string) => !valid(at) ? 'unknown' : `${clock.format(new Date(at))}\u00a0${zoneLabel(at)}`;
 export const percentLabel = (value: number) => `${value}\u00a0%`;
 const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short' });
 const calendarDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
 // A time on another day than the observation names its weekday, so a weekly reset or an older
 // baseline does not read as today.
 export const dayTimeLabel = (at: string, observedAt: string) =>
-  calendarDay.format(new Date(at)) === calendarDay.format(new Date(observedAt)) ? timeLabel(at) : `${weekday.format(new Date(at))} ${timeLabel(at)}`;
+  !valid(at) ? 'unknown' : !valid(observedAt) ? timeLabel(at) : calendarDay.format(new Date(at)) === calendarDay.format(new Date(observedAt)) ? timeLabel(at) : `${weekday.format(new Date(at))} ${timeLabel(at)}`;
 export const countLabel = (count: number, singular: string, plural = singular + 's') =>
   `${count.toLocaleString('en-GB')}\u00a0${count === 1 ? singular : plural}`;
 export function dayLabel(at: string) {
+  if (!valid(at)) return 'Today';
   const parts = date.formatToParts(new Date(at));
   const part = (type: string) => parts.find(value => value.type === type)?.value;
   return `${part('weekday')}, ${part('day')} ${part('month')}`;

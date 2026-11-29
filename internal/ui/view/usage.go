@@ -2,7 +2,9 @@ package view
 
 import (
 	"encoding/json"
+	"math"
 	"path/filepath"
+	"sort"
 	"time"
 )
 
@@ -28,22 +30,46 @@ type UsageSummary struct {
 	Stale         bool                `json:"stale"`
 }
 
-// rawUsage is the on-disk format from the pi-usage extension.
-type rawUsage struct {
-	Subscriptions map[string]struct {
-		Sub          string `json:"sub"`
-		Label        string `json:"label"`
-		Plan         string `json:"plan"`
-		FetchedAt    string `json:"fetchedAt"`
-		LimitedUntil string `json:"limitedUntil,omitempty"`
-		Windows      []struct {
-			Name     string `json:"name"`
-			UsedPct  int    `json:"usedPct"`
-			ResetsAt string `json:"resetsAt"`
-			LengthMs int64  `json:"lengthMs"`
-			Scope    string `json:"scope,omitempty"`
-		} `json:"windows"`
-	} `json:"subscriptions"`
+// rawSubscription is one entry of the on-disk file from the pi-usage extension. The file is an
+// object keyed by subscription, and a used percentage can be fractional.
+type rawSubscription struct {
+	Sub       string `json:"sub"`
+	Label     string `json:"label"`
+	FetchedAt string `json:"fetchedAt"`
+	Windows   []struct {
+		Name     string  `json:"name"`
+		UsedPct  float64 `json:"usedPct"`
+		ResetsAt string  `json:"resetsAt"`
+		Scope    string  `json:"scope,omitempty"`
+	} `json:"windows"`
+}
+
+// parseUsage reads the file keyed by subscription, and also the older shape that wrapped the same
+// object in a subscriptions key. Fields outside the allowlist, such as fetch errors, are dropped.
+func parseUsage(data []byte) (map[string]rawSubscription, error) {
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil {
+		return nil, err
+	}
+	if nested, ok := top["subscriptions"]; ok {
+		var wrapped map[string]rawSubscription
+		if err := json.Unmarshal(nested, &wrapped); err != nil {
+			return nil, err
+		}
+		return wrapped, nil
+	}
+	out := make(map[string]rawSubscription, len(top))
+	for key, value := range top {
+		var sub rawSubscription
+		if err := json.Unmarshal(value, &sub); err != nil {
+			continue
+		}
+		if sub.Sub == "" {
+			sub.Sub = key
+		}
+		out[key] = sub
+	}
+	return out, nil
 }
 
 // ReadUsage reads ~/.pi/agent/usage.json and returns the typed allowlist.
@@ -54,15 +80,21 @@ func ReadUsage(home string) (*UsageSummary, error) {
 	if err != nil {
 		return nil, err
 	}
-	var raw rawUsage
-	if err := json.Unmarshal(data, &raw); err != nil {
+	raw, err := parseUsage(data)
+	if err != nil {
 		return nil, err
 	}
 	summary := &UsageSummary{
-		Subscriptions: make([]UsageSubscription, 0, len(raw.Subscriptions)),
+		Subscriptions: make([]UsageSubscription, 0, len(raw)),
 	}
+	keys := make([]string, 0, len(raw))
+	for key := range raw {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
 	mostRecent := time.Time{}
-	for _, sub := range raw.Subscriptions {
+	for _, key := range keys {
+		sub := raw[key]
 		fetched, err := time.Parse(time.RFC3339, sub.FetchedAt)
 		if err == nil && fetched.After(mostRecent) {
 			mostRecent = fetched
@@ -71,7 +103,7 @@ func ReadUsage(home string) (*UsageSummary, error) {
 		for _, w := range sub.Windows {
 			windows = append(windows, UsageWindow{
 				Name:     w.Name,
-				UsedPct:  w.UsedPct,
+				UsedPct:  int(math.Round(w.UsedPct)),
 				ResetsAt: w.ResetsAt,
 				Scope:    w.Scope,
 			})
