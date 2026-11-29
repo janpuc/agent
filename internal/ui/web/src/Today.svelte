@@ -50,15 +50,15 @@
       </div>
     </header>
     <div class="today-grid">
-      <section class="today-panel" aria-labelledby="changes-title">
+      {#if !$live}<section class="today-panel" aria-labelledby="changes-title">
         <div class="spread"><h2 id="changes-title">Since you last looked</h2><span class="count">{countLabel(data.changes.length, 'change')}</span></div>
         <p class="meta spread"><span>Review baseline: {dayTimeLabel(reviewed ? snapshot.observedAt : data.baselineAt, snapshot.observedAt)}</span><span>All projects</span></p>
         {#each data.changes as item (item.id)}{@render timeline(item)}{:else}<p class="meta">No changes reported since this baseline.</p>{/each}
         <div class="rule">
           <button type="button" class="btn sm" onclick={() => reviewed = true}>Mark reviewed</button>
-          {#if reviewed}<p class="receipt mt-2" role="status">{$live ? 'Baseline moved on this device.' : 'Fixture baseline updated.'} Open decisions stay in Needs you.</p>{/if}
+          {#if reviewed}<p class="receipt mt-2" role="status">Fixture baseline updated. Open decisions stay in Needs you.</p>{/if}
         </div>
-      </section>
+      </section>{/if}
       <section class="today-panel" aria-labelledby="upcoming-title">
         <div class="spread"><h2 id="upcoming-title">Upcoming</h2><span class="meta mono">Warsaw time</span></div>
         {#each data.upcoming as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No upcoming items reported.</p>{/each}
@@ -70,11 +70,11 @@
         </div>
         {#each data.completed as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No completed runs reported.</p>{/each}
       </section>
-      <aside class="today-panel" aria-label="Observation coverage">
+      {#if !$live}<aside class="today-panel" aria-label="Observation coverage">
         <h2>Coverage</h2>
         <p class="muted body-sm">{data.coverage}</p>
-        <p class="meta rule">No messages, reminders or schedules are created by this {$live ? 'page' : 'preview'}.</p>
-      </aside>
+        <p class="meta rule">No messages, reminders or schedules are created by this preview.</p>
+      </aside>{/if}
     </div>
   </div>
   {#if $live}

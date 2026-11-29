@@ -4,7 +4,8 @@ import type { Attention, Message, Status } from './types';
 
 export const views = ['home', 'needs', 'projects', 'chat', 'review', 'parallel', 'board', 'focus', 'today', 'terminal'] as const;
 export type View = typeof views[number];
-export type Route = { view: View; conversationId?: string; messageId?: string };
+// unknown marks a hash that names no view, which the fallback view stands in for.
+export type Route = { view: View; conversationId?: string; messageId?: string; unknown?: boolean };
 export function readRoute(): Route {
   const [oldView, conversationId, messageId] = location.hash.slice(1).split('/');
   const aliases: Record<string, View> = { 'diff-pane': 'review', 'board-pane': 'board', 'side-chat': 'parallel' };
@@ -13,7 +14,8 @@ export function readRoute(): Route {
   const fallback: View = matchMedia('(max-width: 775px)').matches ? 'needs' : saved === 'parallel' ? 'parallel' : 'review';
   const view = (views as readonly string[]).includes(oldView) ? oldView as View : aliases[oldView] ?? fallback;
   const id = (x?: string) => x && /^[a-zA-Z0-9_-]{1,64}$/.test(x) ? x : undefined;
-  return { view, conversationId: id(conversationId), messageId: id(messageId) };
+  const unknown = location.hash.length > 1 && !(views as readonly string[]).includes(oldView) && !aliases[oldView];
+  return { view, conversationId: id(conversationId), messageId: id(messageId), ...(unknown ? { unknown } : {}) };
 }
 export const route = writable<Route>(readRoute());
 export function href(view: View, conversationId?: string, messageId?: string) {

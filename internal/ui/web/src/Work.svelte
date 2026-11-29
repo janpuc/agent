@@ -23,6 +23,9 @@
   let diff = $derived(project.diffs[0]);
   let usage = $derived(project.usage);
   const panes = [{ id:'review', title:'Diff' }, { id:'parallel', title:'Task chat' }, { id:'board', title:'Board' }] as const;
+  // Live mode has no diff source, so its context pane offers the task chat and the board.
+  let shownPanes = $derived($live ? panes.filter(pane => pane.id !== 'review') : panes);
+  let exitFocus = $derived<'board' | 'review' | 'parallel'>($live && reviewPreset === 'review' ? 'board' : reviewPreset);
 </script>
 
 <main class="work-stage" hidden={!['review','parallel','board','focus'].includes(route.view)}>
@@ -31,15 +34,15 @@
       <nav aria-label="Workspace views">
         <button class="navitem" type="button" aria-keyshortcuts="Meta+K Control+K" onclick={() => openDialog('palette')}><span>Commands</span><kbd aria-hidden="true">⌘K</kbd></button>
         <a class="navitem" href={href('needs')}><span>Needs you</span><span class="count wait">{needsCount(snapshot.attention)}</span></a>
-        <a class="navitem" href={href('today')}><span>Today</span><span class="count">{snapshot.today.changes.length}</span></a>
+        <a class="navitem" href={href('today')}><span>Today</span>{#if !$live}<span class="count">{snapshot.today.changes.length}</span>{/if}</a>
         <a class="navitem" href={href('projects')}><span>Projects</span></a>
-        <button class="navitem" type="button" onclick={() => openDialog('notifications')}><span>Notifications</span><span class="count">{snapshot.notifications.length}</span></button>
+        {#if !$live}<button class="navitem" type="button" onclick={() => openDialog('notifications')}><span>Notifications</span><span class="count">{snapshot.notifications.length}</span></button>{/if}
       </nav>
       <section aria-labelledby="rail-projects">
         <p class="rail-heading" id="rail-projects">Pinned projects</p>
         {#each snapshot.projects as p (p.id)}
           {#if $live}
-            <a class="navitem" href={href('review', p.id)} aria-current={p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={statusLabel[p.status]}></span></a>
+            <a class="navitem" href={href('board', p.id)} aria-current={p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={statusLabel[p.status]}></span></a>
           {:else if p.id === 'workbench'}
             <a class="navitem" href={href('review')} aria-current="page"><span>{p.title}</span><span class="rail-dot working" aria-label="Working"></span></a>
           {:else if p.id === 'scratch'}
@@ -49,12 +52,12 @@
           {/if}
         {:else}<p class="meta px-1">No pinned projects</p>{/each}
       </section>
-      <section aria-labelledby="rail-views">
+      {#if !$live}<section aria-labelledby="rail-views">
         <p class="rail-heading" id="rail-views">Saved layouts</p>
         <a class="navitem" href={href('review')} aria-current={route.view === 'review' || route.view === 'board' ? 'page' : undefined}><span>Review</span></a>
         <a class="navitem" href={href('parallel')} aria-current={route.view === 'parallel' ? 'page' : undefined}><span>Parallel</span></a>
         <a class="navitem" href={href('focus')} aria-current={route.view === 'focus' ? 'page' : undefined}><span>Focus</span></a>
-      </section>
+      </section>{/if}
       <div class="foot">
         {#if usage}
           <button class="health-pill" type="button" onclick={() => openDialog('health')}>
@@ -77,7 +80,7 @@
           {#if route.view !== 'focus'}<button type="button" class="btn quiet sm narrow-only" onclick={() => {
             document.getElementById('workspace-context')?.scrollIntoView({ block: 'start' });
           }}>Context</button>{/if}
-          <a class="btn quiet sm" aria-keyshortcuts={route.view === 'focus' ? 'Escape Meta+Shift+L Control+Shift+L' : 'Meta+Shift+L Control+Shift+L'} href={href(route.view === 'focus' ? reviewPreset : 'focus')}>
+          <a class="btn quiet sm" aria-keyshortcuts={route.view === 'focus' ? 'Escape Meta+Shift+L Control+Shift+L' : 'Meta+Shift+L Control+Shift+L'} href={route.view === 'focus' ? href(exitFocus, $live && exitFocus === 'board' ? projectId : undefined) : href('focus', $live ? projectId : undefined)}>
             {route.view === 'focus' ? 'Exit focus' : 'Focus'} <kbd class="desktop-key" aria-hidden="true">{#if route.view === 'focus'}<span class="sr-only">⎋</span><Icon name="escape"/>{:else}⇧⌘L{/if}</kbd>
           </a>
         </div>
@@ -97,7 +100,7 @@
     <section class="context" id="workspace-context" aria-label="Context pane" hidden={route.view === 'focus'}>
       <header class="top">
         <div class="segmented" role="group" aria-label="Context view">
-          {#each panes as pane (pane.id)}
+          {#each shownPanes as pane (pane.id)}
             <a class="seg-btn" href={href(pane.id)} aria-current={route.view === pane.id ? 'page' : undefined}>{pane.title}</a>
           {/each}
         </div>

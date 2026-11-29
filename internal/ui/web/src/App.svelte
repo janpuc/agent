@@ -4,6 +4,7 @@
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
   import { go, href, openDialog, readRoute, route, toggleTheme } from './state';
+  import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
   import Phone from './Phone.svelte';
@@ -100,6 +101,15 @@
     return () => { active = false; };
   });
   const desktop = ['review', 'parallel', 'board', 'focus'];
+  // Live mode serves only the screens with live data. The landing page, the terminal snapshot and
+  // unknown routes go to Needs you, and the fixture diff pane gives way to the board.
+  const liveViews: readonly View[] = ['needs', 'today', 'projects', 'chat', 'parallel', 'board', 'focus'];
+  $effect(() => {
+    if (!$live) return;
+    const { view, conversationId, messageId, unknown } = $route;
+    if (view === 'review' && !unknown) location.replace(href('board', conversationId, messageId));
+    else if (unknown || !liveViews.includes(view)) location.replace(href('needs'));
+  });
   const nav = [
     {id:'needs',label:'Phone',views:['needs','projects','chat']},
     {id:'review',label:'Mac',views:desktop},
