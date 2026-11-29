@@ -306,7 +306,8 @@ func (h *liveHandler) serveStaticAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
-	projects, err := h.liveProjects()
+	attention := h.liveAttention()
+	projects, _, err := h.liveProjectsWithAttention(attention)
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "internal", "")
 		return
@@ -320,7 +321,7 @@ func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 		"eventCursor":  fmt.Sprintf("live:%d", now.Unix()),
 		"timeZone":     "Europe/Warsaw",
 		"projects":     projects,
-		"attention":    h.liveAttention(),
+		"attention":    attention,
 		"today": map[string]any{
 			"baselineAt": now.Add(-12 * time.Hour).UTC().Format(time.RFC3339),
 			"changes":    []any{},
@@ -391,18 +392,9 @@ func (h *liveHandler) knownProject(name string) bool {
 }
 
 func (h *liveHandler) serveProjectDetail(w http.ResponseWriter, r *http.Request, name string) {
-	projects, err := h.liveProjects()
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal", "")
-		return
-	}
-	var project uiProject
-	for _, p := range projects {
-		if p.ID == name {
-			project = p
-		}
-	}
-	tasks, open := h.liveTasks(name)
+	attention := h.liveAttention()
+	tasks, open := h.liveTasksWithAttention(name, attention)
+	project := h.liveOneProject(name, attention, open)
 	upcoming, _ := h.liveToday(h.now(), name)
 	detail := map[string]any{
 		"project":    project,
@@ -508,12 +500,9 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 				page["title"], page["status"] = t.Title, t.Status
 			}
 		}
-	} else if projects, err := h.liveProjects(); err == nil {
-		for _, p := range projects {
-			if p.ID == projectName {
-				page["status"] = p.Status
-			}
-		}
+	} else {
+		p := h.liveOneProject(projectName, h.liveAttention(), 0)
+		page["status"] = p.Status
 	}
 	if hasMore && oldest > 0 {
 		page["beforeCursor"] = strconv.FormatInt(oldest, 10)

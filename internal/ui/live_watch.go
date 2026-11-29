@@ -54,20 +54,43 @@ func (h *liveHandler) currentWatch() liveWatch {
 func (h *liveHandler) watch() liveWatch {
 	w := liveWatch{chats: map[string]string{}}
 	sum := sha256.New()
-	projects, _ := h.liveProjects()
+	// Always read attention live so Needs you never serves a stale state.
+	attention := h.liveAttention()
+	waiting := map[string]int{}
+	for _, a := range attention {
+		waiting[a.ProjectID]++
+	}
+	rawProjects, _ := view.ListProjects(h.vh)
 	upcoming, completed := h.liveToday(h.now(), "")
-	if data, err := json.Marshal([]any{projects, h.liveAttention(), upcoming, completed}); err == nil {
+	if data, err := json.Marshal([]any{attention, upcoming, completed}); err == nil {
 		sum.Write(data)
 	}
-	for _, p := range projects {
-		h.watchChat(w.chats, p.ID, "")
-		tasks, _ := view.ListTasks(h.vh, p.ID)
-		for _, t := range tasks {
-			fmt.Fprintf(sum, "\n%s/%s/%s/%s", p.ID, t.ID, t.Status, t.Title)
-			if t.Status != "closed" {
-				h.watchChat(w.chats, p.ID, t.ID)
+	// Single pass over projects: read tasks at most once per project with tasks, and watch
+	// every project and open task session + live mailbox fingerprint.
+	for _, p := range rawProjects {
+		open := 0
+		if p.HasTask {
+			tasks, _ := view.ListTasks(h.vh, p.ID)
+			for _, t := range tasks {
+				if t.Status != "closed" {
+					open++
+					h.watchChat(w.chats, p.ID, t.ID)
+				}
+				fmt.Fprintf(sum, "\n%s/%s/%s/%s", p.ID, t.ID, t.Status, t.Title)
 			}
 		}
+		running := p.Status == "working"
+		status := "idle"
+		switch {
+		case p.Status == "archived":
+			status = "stopped"
+		case waiting[p.ID] > 0:
+			status = "waiting"
+		case running && h.sessionActive(p.ID):
+			status = "working"
+		}
+		fmt.Fprintf(sum, "\np:%s/%s/%d/%d/%v", p.ID, status, waiting[p.ID], open, running)
+		h.watchChat(w.chats, p.ID, "")
 	}
 	w.resources = hex.EncodeToString(sum.Sum(nil))
 	return w

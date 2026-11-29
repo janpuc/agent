@@ -146,7 +146,7 @@ func (h *liveHandler) liveNotes(project string) []uiNote {
 			ID:       safeID(n.ID),
 			Title:    retained(title, 80),
 			Name:     n.Name,
-			Markdown: clipMarkdown(n.Content, 2400),
+			Markdown: n.Content,
 		})
 	}
 	return out
@@ -293,12 +293,17 @@ func projectSummary(archived bool, waiting, open int, running bool) string {
 // then working ones, then idle ones with open tasks, then the rest, archived last, each group by
 // name.
 func (h *liveHandler) liveProjects() ([]uiProject, error) {
+	projects, _, err := h.liveProjectsWithAttention(h.liveAttention())
+	return projects, err
+}
+
+func (h *liveHandler) liveProjectsWithAttention(attention []uiAttention) ([]uiProject, map[string]bool, error) {
 	projects, err := view.ListProjects(h.vh)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	waiting := map[string]int{}
-	for _, a := range h.liveAttention() {
+	for _, a := range attention {
 		waiting[a.ProjectID]++
 	}
 	type row struct {
@@ -306,16 +311,12 @@ func (h *liveHandler) liveProjects() ([]uiProject, error) {
 		rank    int
 	}
 	rows := make([]row, 0, len(projects))
+	hasTasks := make(map[string]bool, len(projects))
 	for _, p := range projects {
 		open := 0
 		if p.HasTask {
-			if tasks, err := view.ListTasks(h.vh, p.ID); err == nil {
-				for _, t := range tasks {
-					if t.Status != "closed" {
-						open++
-					}
-				}
-			}
+			hasTasks[p.ID] = true
+			open = view.CountOpenTasks(h.vh, p.ID)
 		}
 		running := p.Status == "working"
 		status, rank := "idle", 3
@@ -343,7 +344,37 @@ func (h *liveHandler) liveProjects() ([]uiProject, error) {
 	for _, r := range rows {
 		list = append(list, r.project)
 	}
-	return list, nil
+	return list, hasTasks, nil
+}
+
+// liveOneProject projects one known project without scanning every other project on the host.
+func (h *liveHandler) liveOneProject(name string, attention []uiAttention, open int) uiProject {
+	state, err := h.vh.Registry.Lifecycle(h.vh.Home, name)
+	archived := err == nil && state == "archived"
+	folder := filepath.Join(h.vh.Root, name)
+	running := !archived && ws.Running(folder)
+	waiting := 0
+	for _, a := range attention {
+		if a.ProjectID == name {
+			waiting++
+		}
+	}
+	status := "idle"
+	switch {
+	case archived:
+		status = "stopped"
+	case waiting > 0:
+		status = "waiting"
+	case running && h.sessionActive(name):
+		status = "working"
+	}
+	return uiProject{
+		ID:             name,
+		Title:          name,
+		Status:         status,
+		Summary:        projectSummary(archived, waiting, open, running),
+		ConversationID: name,
+	}
 }
 
 // idleWhy is the reason the platform writes for every task whose turn ended. The attention file
@@ -578,12 +609,16 @@ func clipTitle(text string, limit int) string {
 }
 
 func (h *liveHandler) liveTasks(project string) ([]uiTask, int) {
+	return h.liveTasksWithAttention(project, h.liveAttention())
+}
+
+func (h *liveHandler) liveTasksWithAttention(project string, attention []uiAttention) ([]uiTask, int) {
 	tasks, err := view.ListTasks(h.vh, project)
 	if err != nil {
 		return []uiTask{}, 0
 	}
 	waiting := map[string]bool{}
-	for _, a := range h.liveAttention() {
+	for _, a := range attention {
 		if a.ProjectID == project {
 			waiting[a.ConversationID] = true
 		}
