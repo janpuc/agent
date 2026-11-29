@@ -145,18 +145,6 @@ func retained(text string, limit int) string {
 	return clipTitle(view.RedactText(text), limit)
 }
 
-// projectStatus maps the view status to the cockpit's status set.
-func projectStatus(status string) string {
-	switch status {
-	case "working":
-		return "working"
-	case "archived":
-		return "stopped"
-	default:
-		return "idle"
-	}
-}
-
 func (h *liveHandler) generation(project string) int {
 	data, err := view.OpenRegularFile(filepath.Join(h.vh.Root, project, ".agent", "generation"), 256)
 	if err != nil {
@@ -169,27 +157,98 @@ func (h *liveHandler) generation(project string) int {
 	return n
 }
 
-// liveProjects lists the host's projects, active ones first, then by name.
+// recentActivity is how long a session file may stay unchanged and still count as work in
+// progress. The runner lock only says the agent is up, so it cannot tell working from idle.
+const recentActivity = 2 * time.Minute
+
+// sessionActive reports whether the project's own session wrote within recentActivity.
+func (h *liveHandler) sessionActive(project string) bool {
+	reader, err := view.NewChatReader(h.vh.Home, filepath.Join(h.vh.Root, project), project, "")
+	if err != nil {
+		return false
+	}
+	info, err := os.Lstat(reader.Path)
+	return err == nil && info.Mode().IsRegular() && h.now().Sub(info.ModTime()) < recentActivity
+}
+
+// projectSummary is the one line under a project's name: what waits for Jan, then how many tasks
+// are open. Closed tasks and the generation number are not news.
+func projectSummary(archived bool, waiting, open int, running bool) string {
+	var parts []string
+	if waiting > 0 {
+		parts = append(parts, strconv.Itoa(waiting)+" waiting for you")
+	}
+	switch {
+	case open == 1:
+		parts = append(parts, "1 open task")
+	case open > 1:
+		parts = append(parts, strconv.Itoa(open)+" open tasks")
+	}
+	switch {
+	case archived:
+		return "Archived"
+	case len(parts) > 0:
+		return strings.Join(parts, ", ")
+	case !running:
+		return "Agent not running"
+	default:
+		return "No open tasks"
+	}
+}
+
+// liveProjects lists the host's projects. A project with something waiting for Jan comes first,
+// then working ones, then idle ones with open tasks, then the rest, archived last, each group by
+// name.
 func (h *liveHandler) liveProjects() ([]uiProject, error) {
 	projects, err := view.ListProjects(h.vh)
 	if err != nil {
 		return nil, err
 	}
-	sort.Slice(projects, func(i, j int) bool {
-		if (projects[i].Status == "archived") != (projects[j].Status == "archived") {
-			return projects[j].Status == "archived"
-		}
-		return projects[i].ID < projects[j].ID
-	})
-	list := make([]uiProject, 0, len(projects))
+	waiting := map[string]int{}
+	for _, a := range h.liveAttention() {
+		waiting[a.ProjectID]++
+	}
+	type row struct {
+		project uiProject
+		rank    int
+	}
+	rows := make([]row, 0, len(projects))
 	for _, p := range projects {
-		summary := "Generation " + strconv.Itoa(h.generation(p.ID))
-		if p.Status == "archived" {
-			summary = "Archived"
-		} else if p.HasTask {
-			summary += ", has tasks"
+		open := 0
+		if p.HasTask {
+			if tasks, err := view.ListTasks(h.vh, p.ID); err == nil {
+				for _, t := range tasks {
+					if t.Status != "closed" {
+						open++
+					}
+				}
+			}
 		}
-		list = append(list, uiProject{ID: p.ID, Title: p.Name, Status: projectStatus(p.Status), Summary: summary, ConversationID: p.ID})
+		running := p.Status == "working"
+		status, rank := "idle", 3
+		if open > 0 {
+			rank = 2
+		}
+		switch {
+		case p.Status == "archived":
+			status, rank = "stopped", 4
+		case waiting[p.ID] > 0:
+			status, rank = "waiting", 0
+		case running && h.sessionActive(p.ID):
+			status, rank = "working", 1
+		}
+		rows = append(rows, row{uiProject{ID: p.ID, Title: p.Name, Status: status,
+			Summary: projectSummary(p.Status == "archived", waiting[p.ID], open, running), ConversationID: p.ID}, rank})
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].rank != rows[j].rank {
+			return rows[i].rank < rows[j].rank
+		}
+		return rows[i].project.ID < rows[j].project.ID
+	})
+	list := make([]uiProject, 0, len(rows))
+	for _, r := range rows {
+		list = append(list, r.project)
 	}
 	return list, nil
 }

@@ -23,3 +23,23 @@ func TestSplitConversationContainment(t *testing.T) {
 		}
 	}
 }
+
+func TestProjectSummary(t *testing.T) {
+	cases := []struct {
+		archived      bool
+		waiting, open int
+		running       bool
+		want          string
+	}{
+		{false, 0, 0, true, "No open tasks"},
+		{false, 0, 0, false, "Agent not running"},
+		{false, 0, 1, true, "1 open task"},
+		{false, 1, 4, true, "1 waiting for you, 4 open tasks"},
+		{true, 2, 3, false, "Archived"},
+	}
+	for _, c := range cases {
+		if got := projectSummary(c.archived, c.waiting, c.open, c.running); got != c.want {
+			t.Errorf("projectSummary(%+v) = %q, want %q", c, got, c.want)
+		}
+	}
+}
