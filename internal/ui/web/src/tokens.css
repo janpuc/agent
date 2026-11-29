@@ -64,7 +64,7 @@
   --on-accent: #FFFFFF;
 
   /* Semantic statuses (all text >= 4.5:1 on surface and soft tint) */
-  --working: #15803D;
+  --working: #166534;
   --working-dot: #16A34A;
   --working-soft: rgba(22, 163, 74, 0.10);
   --waiting: #A15C07;

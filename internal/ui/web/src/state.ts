@@ -39,6 +39,9 @@ export function openDialog(id: string) {
   if (prior) prior.close();
   else if (document.activeElement instanceof HTMLElement) modalOpener = document.activeElement;
   next.showModal();
+  // Without a field to type in, the dialog itself takes focus, so opening it does not ring the
+  // close button. Tab still reaches every control.
+  if (!next.querySelector('[autofocus]')) next.focus({ preventScroll: true });
 }
 export function closeDialog({ currentTarget }: Event) {
   if (!(currentTarget instanceof HTMLDialogElement)) return;

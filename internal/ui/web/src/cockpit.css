@@ -131,3 +131,15 @@
 .phone-dialog .card { min-width: 0; overflow: hidden; }
 .chat-heading { min-width: 0; }
 .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+/* The dialog is focused on open, the ring belongs to the controls inside it. */
+dialog:focus-visible { outline: none; }
+/* The composer tray draws the one focus ring of the draft. */
+.composer-tray textarea:focus-visible { outline: none; }
+/* A disabled primary button reads as unavailable, not as a pressed accent. */
+.btn.primary:disabled { opacity: 1; background: var(--bg-subtle); color: var(--ink-muted); border-color: var(--line); box-shadow: none; }
+@media (max-width: 775px) {
+  .phone-dialog summary { min-height: 44px; padding-block: 10px; }
+  .phone-dialog .closed-task { min-height: 44px; }
+  .composer-tray textarea { min-height: 44px; }
+  dialog input:is([type="search"], [type="text"]) { min-height: 44px; }
+}
