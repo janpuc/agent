@@ -448,7 +448,7 @@ paths:
                 $ref: '#/components/schemas/Error'
     post:
       operationId: sendMessage
-      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      description: Queue a chat message for a project or task conversation in live mode via ops.Execute. Requires X-Cockpit-Action, Idempotency-Key (ULID), and same-origin headers. Fixtures never accept writes.
       parameters:
       - name: id
         in: path
@@ -464,6 +464,12 @@ paths:
             schema:
               $ref: '#/components/schemas/Action'
       responses:
+        '200':
+          description: Safe content-free action receipt with delivery state
+          content:
+            application/json:
+              schema:
+                type: object
         '405':
           description: Fixture mode is read-only
           content:
@@ -511,28 +517,6 @@ paths:
                 $ref: '#/components/schemas/Error'
         '429':
           description: The local event stream limit is reached
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /pair:
-    post:
-      operationId: pair
-      description: Reserved for a later authenticated phase. Fixtures never accept writes.
-      responses:
-        '405':
-          description: Fixture mode is read-only
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-  /devices/current/revoke:
-    post:
-      operationId: revokeCurrentDevice
-      description: Reserved for a later authenticated phase. Fixtures never accept writes.
-      responses:
-        '405':
-          description: Fixture mode is read-only
           content:
             application/json:
               schema:

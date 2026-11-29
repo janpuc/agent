@@ -91,3 +91,25 @@ func TestPendingApprovalMultiLineAndRealNoneVariants(t *testing.T) {
 		t.Fatalf("generation = %d, want 10", got)
 	}
 }
+
+func TestClipTitleAndMarkdown(t *testing.T) {
+	approval := "Approve Stage A (duplicates, namespace moves homelab/main and homelab/aether to dotfiles, SamsungTV to home, stale working tier) with an export first. Recommendation: do it, it is reversible."
+	got := clipTitle(approval, 180)
+	want := "Approve Stage A (duplicates, namespace moves homelab/main and homelab/aether to dotfiles, SamsungTV to home, stale working tier) with an export first."
+	if got != want {
+		t.Fatalf("clipTitle sentence = %q, want %q", got, want)
+	}
+	multi := "Read plans/rex-chat/PHASE2.md and follow it. Do step 1 only (DESIGN.md in your task folder), then end your turn with a text report. Do not start step 2 until I approve."
+	wantMulti := "Read plans/rex-chat/PHASE2.md and follow it. Do step 1 only (DESIGN.md in your task folder), then end your turn with a text report."
+	if gotMulti := clipTitle(multi, 160); gotMulti != wantMulti {
+		t.Fatalf("clipTitle multi-sentence = %q, want %q", gotMulti, wantMulti)
+	}
+	unclosed := "Do step 1 only (DESIGN.md only, no code, no Go, no Svelte, no bundling, no extra files here at all)"
+	if clipped := clipTitle(unclosed, 50); strings.Contains(clipped, "(") && !strings.Contains(clipped, ")") {
+		t.Fatalf("clipTitle left unclosed paren: %q", clipped)
+	}
+	md := "# Title\r\n\r\n- item one\r\n- item two\r\n"
+	if gotMD := clipMarkdown(md, 200); gotMD != "# Title\n\n- item one\n- item two\n" {
+		t.Fatalf("clipMarkdown flattened newlines: %q", gotMD)
+	}
+}

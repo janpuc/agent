@@ -7,6 +7,7 @@
   } = $props();
   const hints = { phone: 'Add a follow-up', work: 'Ask Workbench about the review', side: 'Leave a note for this task', terminal: 'Ask about the snapshot' };
   let receiptKey = $derived('compose-' + id);
+  let targetLabel = $derived(id.includes('__') ? id.slice(id.lastIndexOf('__') + 2) : title);
   let scope = $derived(mode === 'terminal' ? 'Session ' + session : queued ? `${queued}\u00a0queued` : mode === 'side' || (mode === 'phone' && task) ? 'Task draft' : 'Project draft');
 
   let steer = $state(false);
@@ -80,14 +81,14 @@
     </div>
   {/if}
   <div class="composer-meta">
-    <span class="meta meta-pairs"><span>To: {title}</span><span>{steer ? 'Steer running turn' : 'Next idle point'}</span></span>
+    <span class="meta meta-pairs"><span>To: {targetLabel}</span><span>{steer ? 'Steer running turn' : 'Next idle point'}</span></span>
     {#if mode === 'phone' && projectSheet}
       <button type="button" class="btn quiet sm xs" onclick={() => openDialog('project-sheet')}>Project</button>
     {/if}
   </div>
   <div class="composer-tray">
-    <label class="sr-only" for={'draft-' + mode}>Message for {title}</label>
-    <textarea id={'draft-' + mode} placeholder={steer ? 'Steer the running turn' : 'Message ' + title} value={draftText} oninput={e => {
+    <label class="sr-only" for={'draft-' + mode}>Message for {targetLabel}</label>
+    <textarea id={'draft-' + mode} placeholder={steer ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
       const text = e.currentTarget.value;
       drafts.update(old => ({ ...old, [id]: text }));
     }} onkeydown={e => {

@@ -146,7 +146,7 @@ func (h *liveHandler) liveNotes(project string) []uiNote {
 			ID:       safeID(n.ID),
 			Title:    retained(title, 80),
 			Name:     n.Name,
-			Markdown: clipTitle(n.Content, 2400),
+			Markdown: clipMarkdown(n.Content, 2400),
 		})
 	}
 	return out
@@ -479,7 +479,7 @@ func (h *liveHandler) pendingApproval(project, task string) string {
 	if len(first) == 0 {
 		return ""
 	}
-	return retained(strings.Join(first, " "), 120)
+	return retained(strings.Join(first, " "), 180)
 }
 
 // liveToday projects the schedules into Today: the next run of each schedule is upcoming and a
@@ -537,18 +537,44 @@ func taskStatus(column string, running bool) string {
 	}
 }
 
-// clipTitle keeps a brief's first line readable as a title, cut at a word.
+// clipMarkdown redacts and rune-bounds Markdown text while preserving line breaks.
+func clipMarkdown(text string, limit int) string {
+	text = strings.ReplaceAll(view.RedactText(text), "\r\n", "\n")
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return strings.TrimRight(string(runes[:limit]), " \t\n")
+}
+
+// clipTitle keeps a brief or approval line readable as a title, preferring a complete first
+// sentence within limit, cutting at a word boundary, and avoiding an unclosed parenthesis.
 func clipTitle(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
 	if len(runes) <= limit {
 		return text
 	}
-	cut := string(runes[:limit])
+	window := string(runes[:limit])
+	best := -1
+	for _, end := range []string{". ", "? ", "! "} {
+		if i := strings.LastIndex(window, end); i >= limit/3 && i > best {
+			best = i
+		}
+	}
+	if best >= 0 {
+		return window[:best+1]
+	}
+	cut := window
 	if i := strings.LastIndex(cut, " "); i > limit/2 {
 		cut = cut[:i]
 	}
-	return strings.TrimRight(cut, ",.;:")
+	if strings.Count(cut, "(") > strings.Count(cut, ")") {
+		if i := strings.LastIndex(cut, "("); i >= 8 {
+			cut = strings.TrimSpace(cut[:i])
+		}
+	}
+	return strings.TrimRight(cut, ",.;:(")
 }
 
 func (h *liveHandler) liveTasks(project string) ([]uiTask, int) {
@@ -579,7 +605,7 @@ func (h *liveHandler) liveTasks(project string) ([]uiTask, int) {
 			summary = t.Ticket + ", " + summary
 		}
 		running := column != "closed" && ws.RunningTask(folder, t.ID)
-		list = append(list, uiTask{ID: t.ID, Title: clipTitle(t.Title, 72), Status: taskStatus(column, running), Column: column, Summary: summary, ConversationID: id})
+		list = append(list, uiTask{ID: t.ID, Title: clipTitle(t.Title, 160), Status: taskStatus(column, running), Column: column, Summary: summary, ConversationID: id})
 	}
 	return list, open
 }
