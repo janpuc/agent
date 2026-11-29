@@ -1,6 +1,7 @@
 package ops
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -55,12 +56,88 @@ type TaskSend struct {
 }
 
 // TaskSent is a queued message. Restarted is set when the task was stopped and started to
-// receive it.
+// receive it. Queued is kept for receipt projection even if restarting a stopped task fails.
 type TaskSent struct {
 	Project   string       `json:"project"`
 	Task      string       `json:"task"`
 	Steer     bool         `json:"steer"`
 	Restarted *TaskChanged `json:"restarted"`
+	Queued    bool         `json:"-"`
+}
+
+// ProjectSend is a message for a project's main session. Steer reaches a busy session after its
+// current tool call instead of at its next idle point.
+type ProjectSend struct {
+	Project  string `json:"project"`
+	Text     string `json:"text"`
+	Steer    bool   `json:"steer"`
+	ActionID string `json:"-"`
+}
+
+// ProjectSent is a message queued for a project's main session.
+type ProjectSent struct {
+	Project string `json:"project"`
+	Steer   bool   `json:"steer"`
+	Queued  bool   `json:"queued,omitempty"`
+	Opened  bool   `json:"opened,omitempty"`
+}
+
+// mailboxMeta is the trusted sidecar written beside a queued .md message. Old extensions only
+// read *.md so they ignore this file and never render raw metadata as prompt text.
+type mailboxMeta struct {
+	Version  int    `json:"version"`
+	Sender   string `json:"sender"`
+	Via      string `json:"via"`
+	ActionID string `json:"actionId,omitempty"`
+}
+
+func writeMailboxMessage(root, projectName, folder, inbox, actionID string, caller Caller, body string) error {
+	// The stamp keeps the order the extension delivers in, by name, among the files watch and jobs
+	// queue. The action id ties the file to its receipt.
+	stem := time.Now().UTC().Format("20060102T150405.000000000Z")
+	if actionID != "" {
+		stem += "-" + actionID
+	}
+	data := []byte(strings.TrimSpace(body) + "\n")
+	writeMeta := actionID != "" || caller.Via == "cockpit"
+	var metaBytes []byte
+	if writeMeta {
+		sender := "coordinator"
+		if caller.Operator {
+			sender = "operator"
+		}
+		via := "cli"
+		if caller.Via == "cockpit" {
+			via = "cockpit"
+		}
+		var err error
+		metaBytes, err = json.Marshal(mailboxMeta{Version: 1, Sender: sender, Via: via, ActionID: actionID})
+		if err != nil {
+			return err
+		}
+		metaBytes = append(metaBytes, '\n')
+	}
+	if actionID == "" {
+		if err := os.MkdirAll(inbox, 0o700); err != nil {
+			return err
+		}
+		if writeMeta {
+			if err := workspace.AtomicWrite(filepath.Join(inbox, stem+".meta.json"), metaBytes); err != nil {
+				return err
+			}
+		}
+		return workspace.AtomicWrite(filepath.Join(inbox, stem+".md"), data)
+	}
+	rel, err := filepath.Rel(folder, inbox)
+	if err != nil {
+		return err
+	}
+	// Write sidecar metadata durably first so the extension never claims the .md before its
+	// trusted sender metadata is on disk.
+	if err := workspace.QueueDurable(root, projectName, rel, stem+".meta.json", metaBytes); err != nil {
+		return err
+	}
+	return workspace.QueueDurable(root, projectName, rel, stem+".md", data)
 }
 
 // TicketShown is the task a bare ticket id brought up: shown when a project has it, else opened
@@ -179,10 +256,14 @@ func (h Host) TaskNew(in TaskNew) (TaskOpened, error) {
 	return opened, nil
 }
 
-// TaskSend queues a message for a task session. Its extension delivers it at the next idle point
-// as a user message, so nothing is typed into the tab. A stopped task is started to receive it.
-// A steering message goes to messages/steer/ and reaches a busy task after its current tool call.
+// TaskSend queues a message for a task session from the command line.
 func (h Host) TaskSend(in TaskSend) (TaskSent, error) {
+	return h.TaskSendWithCaller(Caller{}, in)
+}
+
+// TaskSendWithCaller queues a message for a task session, recording trusted sender metadata
+// derived from caller when an action id or cockpit caller is present.
+func (h Host) TaskSendWithCaller(caller Caller, in TaskSend) (TaskSent, error) {
 	if err := h.target(in.Project); err != nil {
 		return TaskSent{}, err
 	}
@@ -202,41 +283,48 @@ func (h Host) TaskSend(in TaskSend) (TaskSent, error) {
 	if in.Steer {
 		inbox = filepath.Join(inbox, "steer")
 	}
-	// A plain send writes as it always did. One with an action id is durable before its receipt
-	// records it as queued, the mailbox folders included.
-	if in.ActionID == "" {
-		if err := os.MkdirAll(inbox, 0o700); err != nil {
-			return TaskSent{}, err
-		}
-	}
-	// The stamp keeps the order the extension delivers in, by name, among the files watch and jobs
-	// queue. The action id ties the file to its receipt.
-	queued := time.Now().UTC().Format("20060102T150405.000000000Z")
-	if in.ActionID != "" {
-		queued += "-" + in.ActionID
-	}
-	file := filepath.Join(inbox, queued+".md")
-	data := []byte(strings.TrimSpace(in.Text) + "\n")
-	if in.ActionID == "" {
-		err = workspace.AtomicWrite(file, data)
-	} else {
-		// The walk starts at the configured root, the trusted anchor, so a symlinked project
-		// folder is refused and the project's entry is synced into the root.
-		var rel string
-		if rel, err = filepath.Rel(folder, inbox); err == nil {
-			err = workspace.QueueDurable(h.Root, name, rel, filepath.Base(file), data)
-		}
-	}
-	if err != nil {
+	if err := writeMailboxMessage(h.Root, name, folder, inbox, in.ActionID, caller, in.Text); err != nil {
 		return TaskSent{}, err
 	}
-	sent := TaskSent{Project: name, Task: task, Steer: in.Steer}
+	sent := TaskSent{Project: name, Task: task, Steer: in.Steer, Queued: true}
 	if !workspace.RunningTask(folder, task) {
 		restarted, err := h.TaskRestart(name, task)
 		if err != nil {
-			return TaskSent{}, err
+			return sent, err
 		}
 		sent.Restarted = &restarted
+	}
+	return sent, nil
+}
+
+// ProjectSend queues a direct chat message for a project's main session in .agent/messages/
+// (or messages/steer/). A stopped project runner is started to receive it; if starting fails
+// after queueing, Queued remains true in the returned result so the receipt records it honestly.
+func (h Host) ProjectSend(caller Caller, in ProjectSend) (ProjectSent, error) {
+	if err := h.target(in.Project); err != nil {
+		return ProjectSent{}, err
+	}
+	name := in.Project
+	if strings.TrimSpace(in.Text) == "" {
+		return ProjectSent{}, fail(CodeInvalid, "A message cannot be empty")
+	}
+	folder := filepath.Join(h.Root, name)
+	if !workspace.IsDir(folder) {
+		return ProjectSent{}, fail(CodeNotFound, "%s: workspace directory is missing", name)
+	}
+	inbox := filepath.Join(folder, ".agent", "messages")
+	if in.Steer {
+		inbox = filepath.Join(inbox, "steer")
+	}
+	if err := writeMailboxMessage(h.Root, name, folder, inbox, in.ActionID, caller, in.Text); err != nil {
+		return ProjectSent{}, err
+	}
+	sent := ProjectSent{Project: name, Steer: in.Steer, Queued: true}
+	if !workspace.Running(folder) {
+		if err := h.Ensure(name); err != nil {
+			return sent, ensureError(err, name)
+		}
+		sent.Opened = true
 	}
 	return sent, nil
 }

@@ -40,6 +40,7 @@ type Caller struct {
 	Task     string `json:"task,omitempty"`
 	Sender   string `json:"sender,omitempty"`
 	Operator bool   `json:"operator,omitempty"`
+	Via      string `json:"via,omitempty"`
 }
 
 // Code is the stable class of a failed operation. Scripts and the cockpit branch on it, the

@@ -55,7 +55,9 @@ func projection(result any) Fields {
 	case TaskOpened:
 		fields = Fields{"project": r.Project, "task": r.Task, "ticket": r.Ticket, "wait": r.Wait}
 	case TaskSent:
-		fields = Fields{"project": r.Project, "task": r.Task, "steer": r.Steer, "restarted": r.Restarted != nil}
+		fields = Fields{"project": r.Project, "task": r.Task, "steer": r.Steer, "queued": r.Queued, "restarted": r.Restarted != nil}
+	case ProjectSent:
+		fields = Fields{"project": r.Project, "steer": r.Steer, "queued": r.Queued, "opened": r.Opened}
 	case TaskChanged:
 		fields = Fields{"project": r.Project, "task": r.Task, "action": r.Action, "ticket": r.Ticket, "foldTo": r.FoldTo}
 	case TicketShown:

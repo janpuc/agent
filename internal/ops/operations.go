@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -23,7 +24,7 @@ import (
 // task.finalize, which only a project's own agent sends, and job.run, whose argv reaches a
 // worker and waits for a reviewed pinned revision in 3b. Grants per op and target come in 3b.
 var deviceOps = map[string]bool{
-	"task.new": true, "task.send": true, "task.ticket": true, "task.close": true, "task.restart": true,
+	"task.new": true, "task.send": true, "project.send": true, "task.ticket": true, "task.close": true, "task.restart": true,
 	"ticket": true, "ask": true, "job.cancel": true, "schedule.add": true, "schedule.rm": true,
 	"open": true, "scratch.open": true, "up": true, "restart": true, "archive": true,
 	"scratch.new": true, "scratch.restart": true, "scratch.fold": true, "scratch.promote": true,
@@ -232,6 +233,13 @@ func (in TaskSend) check() error {
 	return text("text", in.Text)
 }
 
+func (in ProjectSend) check() error {
+	if err := required("project", in.Project); err != nil {
+		return err
+	}
+	return text("text", in.Text)
+}
+
 func (in Ask) check() error {
 	if err := required("target", in.Target); err != nil {
 		return err
@@ -421,7 +429,13 @@ func (h Host) jobTargets(id string) ([]Target, error) {
 	}
 	job, err := jobs.Find(h.Home, id)
 	if err != nil {
-		return checked(Target{Job: id})
+		if errors.Is(err, os.ErrNotExist) {
+			return checked(Target{Job: id})
+		}
+		return nil, fail(CodeInvalid, "Unreadable job record")
+	}
+	if job.Project == "" {
+		return nil, fail(CodeInvalid, "Job record has no owning project")
 	}
 	return checked(Target{Project: job.Project, Task: job.Task, Job: id, Worker: job.Worker})
 }
@@ -432,7 +446,13 @@ func (h Host) scheduleTargets(name string) ([]Target, error) {
 	}
 	found, err := schedule.Find(h.Home, name)
 	if err != nil {
-		return checked(Target{Schedule: name})
+		if errors.Is(err, os.ErrNotExist) {
+			return checked(Target{Schedule: name})
+		}
+		return nil, fail(CodeInvalid, "Unreadable schedule record")
+	}
+	if found.Project == "" {
+		return nil, fail(CodeInvalid, "Schedule record has no owning project")
 	}
 	return checked(Target{Project: found.Project, Schedule: name})
 }
@@ -441,9 +461,14 @@ var operations = map[string]operation{
 	"task.new": define(func(_ Host, _ Caller, in TaskNew) ([]Target, error) { return onTask(in.Project, in.ID) },
 		func(h Host, _ Caller, _ string, in TaskNew) (TaskOpened, error) { return h.TaskNew(in) }),
 	"task.send": define(func(_ Host, _ Caller, in TaskSend) ([]Target, error) { return onTask(in.Project, in.Task) },
-		func(h Host, _ Caller, id string, in TaskSend) (TaskSent, error) {
+		func(h Host, c Caller, id string, in TaskSend) (TaskSent, error) {
 			in.ActionID = id
-			return h.TaskSend(in)
+			return h.TaskSendWithCaller(c, in)
+		}),
+	"project.send": define(func(_ Host, _ Caller, in ProjectSend) ([]Target, error) { return onProject(in.Project) },
+		func(h Host, c Caller, id string, in ProjectSend) (ProjectSent, error) {
+			in.ActionID = id
+			return h.ProjectSend(c, in)
 		}),
 	"task.ticket": define(func(_ Host, _ Caller, in TaskTicket) ([]Target, error) { return onTask(in.Project, in.Task) },
 		func(h Host, _ Caller, _ string, in TaskTicket) (TaskChanged, error) {

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -38,6 +39,7 @@ const (
 type Actor struct {
 	Device string
 	remote bool
+	via    string
 	caller Caller
 }
 
@@ -48,12 +50,23 @@ func CLIActor(caller Caller) Actor { return Actor{caller: caller} }
 // An empty or malformed id fails closed in Execute.
 func DeviceActor(device string) Actor { return Actor{Device: device, remote: true} }
 
+// CockpitActor is the authenticated tailnet principal driving the cockpit over HTTP. Its opaque
+// actor id is derived server-side from the verified Tailscale login, never from request input,
+// and marks the caller as the operator via the cockpit.
+func CockpitActor(login string) Actor {
+	if strings.TrimSpace(login) == "" {
+		return Actor{remote: true}
+	}
+	sum := sha256.Sum256([]byte(login))
+	return Actor{Device: "cockpit-" + hex.EncodeToString(sum[:8]), remote: true, via: "cockpit"}
+}
+
 var deviceID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 
 // Caller is who an op runs as for this actor.
 func (a Actor) Caller() Caller {
 	if a.remote {
-		return Caller{Operator: true}
+		return Caller{Operator: true, Via: a.via}
 	}
 	return a.caller
 }
@@ -356,8 +369,18 @@ func (h Host) reserve(actor Actor, op, id, key string, resolve func() ([]Target,
 	case found && stored.Key != "" && (stored.Key != key || stored.Actor != actor.String() || stored.Op != op):
 		return nil, nil, nil, fail(CodeActionConflict, "Action %s was used for a different request, use a new action id", id)
 	case err != nil:
+		if len(stored.Targets) > 0 {
+			if authErr := h.authorize(actor, op, stored.Targets); authErr != nil {
+				return nil, nil, nil, authErr
+			}
+		}
 		return nil, nil, stored.Targets, err
 	case found && (stored.State != "done" || stored.Receipt == nil):
+		if len(stored.Targets) > 0 {
+			if authErr := h.authorize(actor, op, stored.Targets); authErr != nil {
+				return nil, nil, nil, authErr
+			}
+		}
 		return nil, nil, stored.Targets, uncertain(id)
 	case found:
 		if err := h.authorize(actor, op, stored.Targets); err != nil {
