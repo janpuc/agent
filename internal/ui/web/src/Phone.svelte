@@ -4,7 +4,7 @@
   import Message from './Message.svelte';
   import Composer from './Composer.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
-  import { focus, live, rooms, refreshRoom } from './api';
+  import { focus, live, projects, refreshProject, rooms, refreshRoom } from './api';
   import type { ConversationSource } from './api';
   import { attentionClass, countLabel, dayLabel, focusPhoneDraft, go, href, openDialog, openSource, returnAttention, statusClass, timeLabel, zoneLabel } from './state';
   import type { Route } from './state';
@@ -21,6 +21,7 @@
   }).filter(Boolean).join(' and '));
   let chatScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
+  let lastScrolled = $state('');
 
   async function loadEarlier() {
     const scroller = chatScroller;
@@ -35,6 +36,18 @@
       delete earlier[roomId];
     } catch { earlier[roomId] = 'failed'; }
   }
+  async function openProjectInfo(projectId: string) {
+    if (!$projects[projectId]) await refreshProject(projectId).catch(() => {});
+    openDialog('project-sheet');
+  }
+  // Scroll live chat to the newest message when entering a room without a message anchor.
+  $effect(() => {
+    if (!$live || route.view !== 'chat' || route.messageId || !room || !chatScroller) return;
+    const key = id + ':' + (roomMessages.at(-1)?.id ?? '');
+    if (key === lastScrolled) return;
+    lastScrolled = key;
+    void tick().then(() => { if (chatScroller) chatScroller.scrollTop = chatScroller.scrollHeight; });
+  });
   $effect(() => {
     if (route.view === 'chat' && room && $focusPhoneDraft === id) {
       focusPhoneDraft.set(undefined);
@@ -66,7 +79,11 @@
         <span class="label-strong">Workspace</span>
         <div class="row row-tight">
           <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
-          <button class="btn quiet sm" type="button" onclick={() => openDialog('pair')}>Device</button>
+          {#if $live}
+            <button class="btn quiet sm" type="button" onclick={() => openDialog('health')}>Usage</button>
+          {:else}
+            <button class="btn quiet sm" type="button" onclick={() => openDialog('pair')}>Device</button>
+          {/if}
         </div>
       </header>
       <div class="phone-scroll hero">
@@ -92,7 +109,10 @@
     <section class="phone-screen" hidden={route.view !== 'projects'} aria-labelledby="projects-title">
       <header class="phone-top bar">
         <h1 id="projects-title">Projects</h1>
-        <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
+        <div class="row row-tight">
+          <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
+          {#if $live}<button class="btn quiet sm" type="button" onclick={() => openDialog('health')}>Usage</button>{/if}
+        </div>
       </header>
       <div class="phone-scroll stack">
         <p class="meta spread"><span>{$live ? 'This host' : 'Synthetic workspace'}</span><span>{countLabel(snapshot.projects.length, 'project')}</span></p>
@@ -122,13 +142,17 @@
       {#if room}
         {@const page = room.page}
         {@const project = snapshot.projects.find(p => p.id === page.projectId)}
+        {@const isTask = 'taskId' in page.identity}
         <header class="phone-top">
           <div class="spread">
-            <a class="btn quiet sm bleed-l" href={href('needs')}><Icon name="back"/>Needs you</a>
-            <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
+            <a class="btn quiet sm bleed-l" href={href($live && !isTask ? 'projects' : 'needs')}><Icon name="back"/>{$live && !isTask ? 'Projects' : 'Needs you'}</a>
+            <div class="row row-tight">
+              {#if $live}<button class="btn quiet sm" type="button" onclick={() => void openProjectInfo(page.projectId)}>Project</button>{/if}
+              <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
+            </div>
           </div>
           <div class="spread spread-end">
-            <div><p class="eyebrow">{project?.title} / {'taskId' in page.identity ? 'Task' : 'Project'}</p><h1 id="chat-title">{page.title}</h1></div>
+            <div><p class="eyebrow">{project?.title} / {isTask ? 'Task' : 'Project'}</p><h1 id="chat-title">{page.title}</h1></div>
             <span class={'status capitalize ' + statusClass[page.status]}>{page.status}</span>
           </div>
         </header>
@@ -146,12 +170,12 @@
               <div class="crumb">First unread at {timeLabel(message.at)}</div>
             {/if}
             <Message {message} surface="phone" context={page.projectId} conversationId={id}/>
-          {:else}<p class="meta">No messages yet. You can write a local draft below.</p>{/each}
-          {#if page.receipts?.length}
+          {:else}<p class="meta">{$live ? 'No messages yet. Send a message below.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
+          {#if !$live && page.receipts?.length}
             <div><button class="btn sm" type="button" onclick={() => openDialog('receipts')}>Fixture delivery receipts</button></div>
           {/if}
         </div>
-        <Composer {id} title={page.title} mode="phone" task={'taskId' in page.identity} projectSheet={page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
+        <Composer {id} title={page.title} mode="phone" task={isTask} projectSheet={$live || page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
       {:else}
         <header class="phone-top bar"><h1 id="chat-title">Conversation</h1><a class="btn sm" href={href('needs')}>Needs you</a></header>
         <div class="phone-scroll"><ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/></div>

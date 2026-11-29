@@ -1,9 +1,8 @@
 <script lang="ts">
   import { onMount, tick } from 'svelte';
   import { get } from 'svelte/store';
-  import { ensureAnchor, fixtureFocus, focus, health, live, pairingRequired, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
+  import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import Pairing from './Pairing.svelte';
   import { go, href, openDialog, readRoute, route, toggleTheme } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -14,7 +13,14 @@
   import Landing from './Landing.svelte';
   import Dialogs from './Dialogs.svelte';
 
-  let workbench = $derived($projects[$focus.project]);
+  let activeProjectId = $derived.by(() => {
+    if ($live && $route.view === 'chat' && $route.conversationId) {
+      const candidate = $route.conversationId.split('__')[0];
+      if ($snapshot?.projects.some(p => p.id === candidate)) return candidate;
+    }
+    return $focus.project;
+  });
+  let workbench = $derived($projects[activeProjectId] ?? $projects[$focus.project]);
   let workspaceUnavailable = $state(false);
   let retrying = $state(false);
   let online = $state(navigator.onLine);
@@ -31,15 +37,15 @@
   // project without a session still renders.
   let ready = $derived(!!($snapshot && workbench && ($live || ($rooms[$focus.main] && $rooms[$focus.task]))));
 
-  // Live focus: the project named by a desktop route, else the oldest waiting project, else the
+  // Live focus: the project named by the current route, else the oldest waiting project, else the
   // first project. Its task room is the first waiting task, else the project itself.
   function liveFocus(): Focus | undefined {
     const data = $snapshot;
     if (!data || data.mode !== 'live') return undefined;
     const { view, conversationId } = $route;
     const named = conversationId?.split('__')[0];
-    const desktop = ['review', 'board', 'focus'].includes(view) && data.projects.some(p => p.id === named);
-    const project = desktop ? named! : data.attention[0]?.projectId ?? data.projects[0]?.id;
+    const hasNamed = ['chat', 'review', 'board', 'focus'].includes(view) && data.projects.some(p => p.id === named);
+    const project = hasNamed ? named! : data.attention[0]?.projectId ?? data.projects[0]?.id;
     if (!project) return undefined;
     const waiting = data.attention.find(item => item.projectId === project && item.conversationId !== project);
     return { project, main: project, task: waiting?.conversationId ?? project };
@@ -52,6 +58,11 @@
     focus.set(next);
     if (!get(projects)[next.project]) void refreshProject(next.project).catch(() => { workspaceUnavailable = true; });
     if (!get(rooms)[next.main]) void refreshRoom(next.main).catch(() => {});
+  });
+  // Ensure the active project's detail is loaded whenever switching chats in live mode.
+  $effect(() => {
+    if (!$live || !activeProjectId) return;
+    if (!get(projects)[activeProjectId]) void refreshProject(activeProjectId).catch(() => {});
   });
   function focusTurn(target: HTMLElement | null) {
     target?.focus({ preventScroll: true });
@@ -116,20 +127,20 @@
     const feed = startFeed();
     stopFeed = feed.stop;
     try {
-      if ((await feed.first).mode === 'live') return;
+      const first = await feed.first;
+      if (first.mode === 'live') {
+        // In live mode with no explicit hash, always start on Needs you (even on wide screens).
+        if (!location.hash || location.hash === '#') {
+          route.set({ view: 'needs' });
+        }
+        return;
+      }
       focus.set(fixtureFocus);
       const roomIds = new Set([fixtureFocus.main, fixtureFocus.task, ...Object.keys(get(rooms))]);
       await Promise.all([refreshProject(fixtureFocus.project), ...[...roomIds].map(id => refreshRoom(id))]);
     } catch { workspaceUnavailable = true; }
     finally { retrying = false; }
   }
-
-  // Pairing succeeded: load again with the new device cookie.
-  let wasPairing = false;
-  $effect(() => {
-    if ($pairingRequired) wasPairing = true;
-    else if (wasPairing) { wasPairing = false; void connect(); }
-  });
 
   onMount(() => {
     void connect();
@@ -166,9 +177,9 @@
 <svelte:window onkeydown={shortcuts} ononline={backOnline} onoffline={() => online = false}/>
 
 <header class="band">
-  <a class="brand" href={href('home')}><Mark size={22}/>Rex</a>
+  <a class="brand" href={$live ? href('needs') : href('home')}><Mark size={22}/>Rex</a>
   <!-- Phone, Mac and Terminal switch preview layouts of the fixtures. The live app has the bottom bar. -->
-  <nav aria-label="Cockpit screens" hidden={$pairingRequired || $live}>
+  <nav aria-label="Cockpit screens" hidden={$live}>
     {#each nav as item (item.id)}
       <a href={href(item.id)} aria-current={(item.views as readonly string[]).includes($route.view) ? 'page' : undefined}>{item.label}</a>
     {/each}
@@ -178,9 +189,7 @@
   </button>
 </header>
 
-{#if $pairingRequired}
-  <Pairing/>
-{:else if ready && $snapshot && workbench}
+{#if ready && $snapshot && workbench}
   <div data-cockpit-ready>
     {#if $health === 'stale' || workspaceUnavailable}
       <div class="status-notice row">

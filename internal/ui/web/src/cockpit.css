@@ -38,6 +38,13 @@
 .tool-card .tool-chevron:has(.icon) { display: inline-flex; width: 14px; min-width: 14px; height: 14px; }
 .message[id]:focus, #diff-title:focus { outline: 2px solid var(--line-focus); outline-offset: 2px; }
 .composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.delivery-list { display: grid; gap: 6px; padding-bottom: 6px; }
+.delivery-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--bg-surface); min-width: 0; }
+.delivery-row .truncate { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.steer-toggle[aria-pressed="true"] { background: var(--accent-soft, color-mix(in srgb, var(--accent) 16%, transparent)); color: var(--accent); border-color: var(--accent); }
+.note-preview { white-space: pre-wrap; max-height: 220px; overflow: auto; margin-top: 6px; }
+.today-with-nav { padding-bottom: 80px; }
+.today-bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--bg-canvas); border-top: 1px solid var(--line); max-width: 440px; margin: 0 auto; }
 .narrow-only { display: none; }
 
 @media (max-width: 775px) {

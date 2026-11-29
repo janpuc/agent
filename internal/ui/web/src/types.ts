@@ -1,4 +1,4 @@
-// Read model types from ../api/openapi.yaml. Timestamps are UTC RFC 3339.
+// Read model and live write types from ../api/openapi.yaml. Timestamps are UTC RFC 3339.
 export type Status = "working" | "idle" | "waiting" | "blocked" | "stopped" | "unknown" | "closing";
 export type AttentionKind = "blocker" | "decision" | "ready";
 export type Capabilities = { read: boolean; write: boolean; terminalSnapshot: boolean; terminalControl: boolean };
@@ -14,13 +14,29 @@ export type File = { id: string; path: string; content: string };
 export type DiffLine = { number: number; kind: "context" | "add" | "remove"; text: string };
 export type DiffFile = { path: string; added: number; removed: number; lines: Array<DiffLine> };
 export type Diff = { id: string; title: string; turn: number; revision: string; at: string; passed: number; suites: number; coverage: string; repo: { title: string; branch: string; ahead: number; summary: string }; files: Array<DiffFile> };
-export type Pool = { name: string; usedPercent: number; window: string; resetsAt: string };
+export type Pool = { name: string; usedPercent: number; window: string; resetsAt: string; stale?: boolean };
 export type Usage = { observedAt: string; contextPercent?: number; stale?: boolean; generation: number; rotationDue: boolean; pools: Array<Pool> };
 export type Terminal = { sessionId: string; conversationId: string; capturedAt: string; input: false; lines: Array<{ kind: "prompt" | "muted" | "pass" | "text"; text: string }> };
 export type ProjectDetail = { project: Project; observedAt: string; taskLimit: number; openTasks: number; tasks: Array<Task>; requests: Array<Request>; notes: Array<Note>; files: Array<File>; diffs: Array<Diff>; schedules: Array<TimelineItem>; usage?: Usage; terminal?: Terminal };
-export type Receipt = { id: string; status: "queued" | "observed" | "refused" | "uncertain"; at: string; label: string; messageId?: string };
+export type Receipt = { id: string; status: "queued" | "delivered" | "observed" | "failed" | "refused" | "uncertain"; at: string; label: string; messageId?: string; steer?: boolean };
 export type Evidence = { title: string; passed: number; files: Array<string>; durationMs: number; diffId: string; thinking: string; subagents: string; usage: { model: string; inputTokens: number; outputTokens: number } };
 export type Decision = { title: string; status: string; consequence: string; action: string; source: string; conversationId: string; messageId: string };
 export type Message = { id: string; at: string; role: "user" | "assistant" | "system"; markdown: string; heading?: string; surface?: "terminal"; attachment?: { name: string; kind: "status-strip" }; evidence?: Evidence; decision?: Decision; relatedTaskId?: string; note?: { title: string; body: string } };
 export type Messages = { id: string; projectId: string; title: string; status: Status; identity: { generation: number } | { taskId: string }; revision: string; model?: string; rotationDue?: boolean; firstUnreadId?: string; receipts?: Array<Receipt>; messages: Array<Message>; eventCursor: string; beforeCursor?: string; afterCursor?: string };
 export type EventHint = { kind: string; id: string; revision: string };
+export type DeliveryState = "sending" | "queued" | "delivered" | "failed" | "uncertain";
+export type ChatWriteResponse = {
+  receipt?: { actionId: string; op: string; outcome: string; code?: string; fields?: Record<string, unknown> };
+  replayed?: boolean;
+  delivery?: "queued" | "delivered" | "failed" | "uncertain";
+  error?: { code: string; message: string };
+};
+export type SentItem = {
+  actionId: string;
+  text: string;
+  steer: boolean;
+  status: DeliveryState;
+  reason?: string;
+  at: string;
+  retryable?: boolean;
+};

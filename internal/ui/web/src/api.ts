@@ -1,5 +1,5 @@
 import { derived, get, writable } from 'svelte/store';
-import type { EventHint, Message, Messages, ProjectDetail, Snapshot } from './types';
+import type { ChatWriteResponse, EventHint, Message, Messages, ProjectDetail, SentItem, Snapshot } from './types';
 
 export type ConversationSource = 'loading' | 'ready' | 'unavailable' | 'missing-turn';
 
@@ -7,10 +7,9 @@ type Room = { page: Messages; items: Message[]; before?: string; after?: string 
 export const snapshot = writable<Snapshot>();
 export const projects = writable<Record<string, ProjectDetail>>({});
 export const rooms = writable<Record<string, Room>>({});
-export const health = writable<'loading' | 'ready' | 'stale' | 'unavailable' | 'pairing'>('loading');
-export const pairingRequired = writable(false);
-// Set when a paired page loses its device, so pairing can say why it is back.
-export const revoked = writable(false);
+export const sentByRoom = writable<Record<string, SentItem[]>>({});
+export const health = writable<'loading' | 'ready' | 'stale' | 'unavailable'>('loading');
+
 // The project, its own conversation and the task conversation the screens open by default.
 // Fixtures pin the synthetic workbench, live mode follows the snapshot and the route.
 export type Focus = { project: string; main: string; task: string };
@@ -18,13 +17,32 @@ export const fixtureFocus: Focus = { project: 'workbench', main: 'wb-main', task
 export const focus = writable<Focus>(fixtureFocus);
 export const live = derived(snapshot, value => value?.mode === 'live');
 
-async function handleResponse(response: Response): Promise<Response> {
-  if (response.status === 401) {
-    if (get(snapshot)) revoked.set(true);
-    pairingRequired.set(true);
-    health.set('pairing');
-    throw new Error('pairing_required');
+const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+
+// Generates a Crockford Base32 ULID matching ops.ValidActionID.
+export function newActionId(): string {
+  const bytes = new Uint8Array(16);
+  const now = BigInt(Date.now());
+  for (let i = 5; i >= 0; i--) {
+    bytes[i] = Number((now >> BigInt((5 - i) * 8)) & 0xffn);
   }
+  crypto.getRandomValues(bytes.subarray(6));
+  let out = '';
+  for (let i = 0; i < 26; i++) {
+    let val = 0;
+    for (let j = 0; j < 5; j++) {
+      const bit = i * 5 + j - 2;
+      val <<= 1;
+      if (bit >= 0 && ((bytes[bit >> 3] >> (7 - (bit & 7))) & 1) === 1) {
+        val |= 1;
+      }
+    }
+    out += ULID_ALPHABET[val];
+  }
+  return out;
+}
+
+async function handleResponse(response: Response): Promise<Response> {
   if (!response.ok) throw new Error(`read failed (${response.status})`);
   return response;
 }
@@ -41,22 +59,38 @@ async function read<T>(path: string): Promise<T> {
   return request;
 }
 
-export async function pairDevice(code: string): Promise<boolean> {
-  try {
-    const res = await fetch('/api/v1/pair', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-Cockpit-Action': 'pair'},
-      body: JSON.stringify({code, label: 'Browser'})
-    });
-    if (!res.ok) return false;
-    revoked.set(false);
-    pairingRequired.set(false);
-    return true;
-  } catch { return false; }
-}
 export function refreshProject(id: string) {
   return read<ProjectDetail>('projects/' + encodeURIComponent(id)).then(project => {
     projects.update(old => ({ ...old, [id]: project }));
+  });
+}
+
+function reconcileSent(roomId: string, page: Messages) {
+  const receipts = page.receipts;
+  if (!receipts?.length) return;
+  const byId = new Map(receipts.map(r => [r.id, r]));
+  sentByRoom.update(all => {
+    const list = all[roomId];
+    if (!list?.length) return all;
+    let changed = false;
+    const next = list.map(item => {
+      const r = byId.get(item.actionId);
+      if (!r) return item;
+      if (r.status === 'delivered' && item.status !== 'delivered') {
+        changed = true;
+        return { ...item, status: 'delivered' as const, reason: undefined, retryable: false };
+      }
+      if (r.status === 'failed' && item.status !== 'failed') {
+        changed = true;
+        return { ...item, status: 'failed' as const, reason: 'Agent could not accept this message.', retryable: false };
+      }
+      if (r.status === 'queued' && item.status === 'sending') {
+        changed = true;
+        return { ...item, status: 'queued' as const };
+      }
+      return item;
+    });
+    return changed ? { ...all, [roomId]: next } : all;
   });
 }
 
@@ -64,8 +98,8 @@ export async function refreshRoom(id: string, direction?: 'before' | 'after') {
   const current = get(rooms)[id];
   const cursor = direction === 'before' ? current?.before : current?.after;
   if (direction && !cursor) return;
-  // Exact source links are supported throughout the bounded fixture workspace.
-  const query = '?' + new URLSearchParams(direction ? { limit: '6', [direction]: cursor! } : { limit: '6' });
+  const limit = get(live) ? '30' : '6';
+  const query = '?' + new URLSearchParams(direction ? { limit, [direction]: cursor! } : { limit });
   const page = await read<Messages>(`conversations/${encodeURIComponent(id)}/messages${query}`);
   rooms.update(old => {
     const entry = old[id];
@@ -82,6 +116,57 @@ export async function refreshRoom(id: string, direction?: 'before' | 'after') {
       }
     };
   });
+  reconcileSent(id, page);
+}
+
+function upsertSent(roomId: string, item: SentItem) {
+  sentByRoom.update(all => {
+    const list = all[roomId] ?? [];
+    const idx = list.findIndex(x => x.actionId === item.actionId);
+    const next = idx >= 0 ? list.map((x, i) => i === idx ? item : x) : [...list.slice(-9), item];
+    return { ...all, [roomId]: next };
+  });
+}
+
+export async function sendChatMessage(conversationId: string, text: string, steer: boolean, reuseActionId?: string): Promise<SentItem> {
+  const trimmed = text.trim();
+  const actionId = reuseActionId ?? newActionId();
+  const pending: SentItem = { actionId, text: trimmed, steer, status: 'sending', at: new Date().toISOString() };
+  upsertSent(conversationId, pending);
+  try {
+    const response = await fetch(`/api/v1/conversations/${encodeURIComponent(conversationId)}/messages`, {
+      method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Cockpit-Action': 'chat.send',
+        'Idempotency-Key': actionId
+      },
+      body: JSON.stringify({ text: trimmed, steer })
+    });
+    let data: ChatWriteResponse = {};
+    try { data = await response.json() as ChatWriteResponse; } catch { /* non-JSON error body */ }
+    let settled: SentItem;
+    if (response.ok) {
+      const delivery = data.delivery === 'delivered' ? 'delivered' : 'queued';
+      settled = { ...pending, status: delivery, reason: data.error?.message, retryable: false };
+    } else if (data.delivery === 'uncertain') {
+      settled = { ...pending, status: 'uncertain', reason: data.error?.message ?? 'Send state is uncertain. Check the chat before sending again.', retryable: false };
+    } else {
+      settled = { ...pending, status: 'failed', reason: data.error?.message ?? `Could not send message (${response.status}).`, retryable: response.status >= 500 };
+    }
+    upsertSent(conversationId, settled);
+    if (response.ok) {
+      const hasAfter = !!get(rooms)[conversationId]?.after;
+      void refreshRoom(conversationId, hasAfter ? 'after' : undefined).catch(() => {});
+    }
+    return settled;
+  } catch {
+    const failed: SentItem = { ...pending, status: 'failed', reason: 'Connection failed. Retry uses the same action id.', retryable: true };
+    upsertSent(conversationId, failed);
+    return failed;
+  }
 }
 
 export async function ensureAnchor(id: string, messageId: string) {
@@ -135,22 +220,13 @@ export function startFeed(): { stop: () => void; first: Promise<Snapshot> } {
     };
     stream.onerror = fail;
     stream.addEventListener('reset', reset);
-    // The device was revoked while the page was open: drop the data and show pairing.
-    stream.addEventListener('revoked', () => {
-      stopped = true;
-      stream?.close();
-      rooms.set({});
-      projects.set({});
-      revoked.set(true);
-      pairingRequired.set(true);
-      health.set('pairing');
-    });
     stream.addEventListener('resource.changed', reset);
     stream.addEventListener('chat.appended', event => {
       try {
         const hint = JSON.parse(event.data) as EventHint;
         if (typeof hint.id === 'string' && Object.hasOwn(get(rooms), hint.id)) {
-          void refreshRoom(hint.id, 'after').catch(fail);
+          const hasAfter = !!get(rooms)[hint.id]?.after;
+          void refreshRoom(hint.id, hasAfter ? 'after' : undefined).catch(fail);
         }
       } catch { /* Unknown event payloads are ignorable hints. */ }
     });

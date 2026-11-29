@@ -2,7 +2,7 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import { focus, live, rooms } from './api';
-  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, theme, timeLabel } from './state';
+  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, theme, timeLabel } from './state';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
   let { snapshot, project }: { snapshot: Snapshot; project: ProjectDetail } = $props();
@@ -12,7 +12,14 @@
   let devicePreview = $state<'offline' | 'expired'>();
   let snoozed = $state(false);
   let query = $state('');
-  let search = $state('snapshot');
+  let search = $state('');
+  let searchInit = false;
+  $effect(() => {
+    if (!searchInit) {
+      searchInit = true;
+      search = $live ? '' : 'snapshot';
+    }
+  });
   let mention = $state('snap');
   let choice = $state<number>();
   let copyStatus = $state('');
@@ -40,21 +47,16 @@
     {title:'Usage and session health',description:'Workbench usage and health',dialog:'health'},
     {title:'Device pairing preview',description:'See how pairing works',dialog:'pair'}
   ];
-  // Live mode is read only and has no fixture turns, so its palette drops capture and names the
-  // project in focus instead of the fixture's examples.
-  let available = $derived($live ? commands.filter(item => item.dialog !== 'capture').map(item => ({ ...item, description: liveDescription(item) })) : commands);
-  function liveDescription(item: typeof commands[number]) {
-    const name = project.project.title;
-    switch (item.goTo ?? item.dialog) {
-      case 'parallel': return 'Task and chat side by side';
-      case 'review': return 'Latest diff in ' + name;
-      case 'board': return 'Review ' + name + ' tasks';
-      case 'health': return name + ' usage and health';
-      case 'pair': return 'This device and its pairing';
-      default: return item.description;
-    }
-  }
-  let matches = $derived(query.trim() ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())) : available.slice(0, 4));
+  const liveCommands: {title: string; description: string; goTo?: View; dialog?: string}[] = [
+    {title:'Go to Needs you',description:'Waiting tasks and open decisions',goTo:'needs'},
+    {title:'Go to Today',description:'Schedules across all projects',goTo:'today'},
+    {title:'Open projects',description:'Browse and chat with projects',goTo:'projects'},
+    {title:'Search conversations',description:'Find turns in loaded chats',dialog:'search'},
+    {title:'Usage and session health',description:'Shared pools and generation',dialog:'health'},
+    {title:'Appearance',description:'Choose light, dark or system theme',dialog:'appearance'}
+  ];
+  let available = $derived($live ? liveCommands : commands);
+  let matches = $derived(query.trim() ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())) : available.slice(0, 6));
   let found = $derived(Object.values($rooms).flatMap(({page,items}) => items.filter(message => {
     if (message.surface || !search.trim()) return false;
     return (message.heading ?? message.decision?.title ?? message.markdown).toLowerCase().includes(search.trim().toLowerCase());
@@ -82,15 +84,15 @@
   }
   async function copyText() {
     if (!excerpt) return;
-    try { await navigator.clipboard.writeText(excerpt.markdown); copyStatus = 'Copied fixture text.'; }
+    try { await navigator.clipboard.writeText(excerpt.markdown); copyStatus = $live ? 'Copied message text.' : 'Copied fixture text.'; }
     catch { copyStatus = 'Clipboard unavailable. Select the text to copy it.'; }
   }
 </script>
 
 <Dialog id="palette" title="Command palette">
-  <label>Find an action, task or project
+  <label>Find a screen or dialog
     <!-- svelte-ignore a11y_autofocus (A deliberate modal keyboard action moves focus to its search field.) -->
-    <input type="search" placeholder="Try diff, Today or Scratch" value={query} autofocus
+    <input type="search" placeholder={$live ? 'Try Today, Projects or Usage' : 'Try diff, Today or Scratch'} value={query} autofocus
       aria-controls="palette-matches" oninput={e => { query = e.currentTarget.value; choice = undefined; }} onkeydown={navigatePalette}/>
   </label>
   <div class="spread">
@@ -106,13 +108,13 @@
       <li><button class="attention" class:palette-choice={index === choice} type="button" onclick={() => activate(item)}>
         <span class="headline">{item.title}</span><span class="meta">{item.description}</span>
       </button></li>
-    {:else}<li><p class="meta">No matching commands. Try a project name or clear the filter.</p></li>{/each}
+    {:else}<li><p class="meta">No matching commands. Try a different term or clear the filter.</p></li>{/each}
   </ul>
 </Dialog>
 
 <Dialog id="search" title="Search conversations" phone>
-  <label>Search {$live ? 'loaded' : 'fixture'} conversations<input type="search" bind:value={search}></label>
-  <p class="meta">{countLabel(found.length, 'example match', 'example matches')} in the loaded index</p>
+  <label>Search {$live ? 'loaded' : 'fixture'} conversations<input type="search" placeholder={$live ? 'Search loaded turns' : ''} bind:value={search}></label>
+  <p class="meta">{countLabel(found.length, $live ? 'match' : 'example match', $live ? 'matches' : 'example matches')} in loaded conversations</p>
   <ul class="list">
     {#each found as {page,message} (page.id + message.id)}
       {@const heading = message.heading || message.decision?.title || message.markdown}
@@ -125,20 +127,54 @@
 </Dialog>
 
 <Dialog id="project-sheet" title={project.project.title} phone>
-  <p class="meta">{project.openTasks} of {countLabel(project.taskLimit, 'task slot')} used</p>
+  <div class="spread mb-2">
+    <p class="meta">{project.openTasks} of {countLabel(project.taskLimit, 'task slot')} used</p>
+    {#if $live && project.project.conversationId}
+      <a class="btn quiet sm xs" href={href('chat', project.project.conversationId)} onclick={dismiss}>Project chat</a>
+    {/if}
+  </div>
   <ul class="list">
-    <li class="card"><div class="spread"><h3>Tasks</h3><a class="btn sm" href={href('board')} onclick={dismiss}>Open board</a></div>
-      {#each project.tasks as task (task.id)}<p class="meta spread"><span>{task.title}</span><span>{task.summary}</span></p>{:else}<p class="meta">No tasks in this project.</p>{/each}
+    <li class="card">
+      <div class="spread"><h3>Tasks</h3>{#if !$live}<a class="btn sm" href={href('board')} onclick={dismiss}>Open board</a>{/if}</div>
+      {#if $live}
+        <div class="stack-xs mt-1">
+          {#each project.tasks.filter(t => t.column !== 'closed') as task (task.id)}
+            <a class="attention" href={href('chat', task.conversationId)} onclick={dismiss}>
+              <span class="spread"><span class="headline">{task.title}</span><span class={'status capitalize ' + statusClass[task.status]}>{task.status}</span></span>
+              <span class="meta mono">{task.id} ({task.summary})</span>
+            </a>
+          {:else}<p class="meta">No open tasks in this project.</p>{/each}
+          {#if project.tasks.some(t => t.column === 'closed')}
+            <details class="mt-1">
+              <summary class="meta">{countLabel(project.tasks.filter(t => t.column === 'closed').length, 'closed task')}</summary>
+              <div class="stack-xs mt-1">
+                {#each project.tasks.filter(t => t.column === 'closed').slice(0, 10) as task (task.id)}
+                  <a class="meta spread" href={href('chat', task.conversationId)} onclick={dismiss}><span class="truncate">{task.title}</span><span class="mono">{task.id}</span></a>
+                {/each}
+              </div>
+            </details>
+          {/if}
+        </div>
+      {:else}
+        {#each project.tasks as task (task.id)}<p class="meta spread"><span>{task.title}</span><span>{task.summary}</span></p>{:else}<p class="meta">No tasks in this project.</p>{/each}
+      {/if}
     </li>
     <li class="card"><h3>Requests &amp; folds</h3>
-      {#each project.requests as request (request.id)}<p class="meta spread"><span>{request.title}</span><span>{request.kind} / {request.status}</span></p>{:else}<p class="meta">No requests or folds.</p>{/each}
+      {#each project.requests.slice(0, 8) as request (request.id)}<p class="meta spread"><span class="truncate" title={request.summary}>{request.title}</span><span>{request.kind} / {request.status}</span></p>{:else}<p class="meta">No requests or folds.</p>{/each}
     </li>
     <li class="card"><h3>Notes</h3>
-      {#each project.notes as note (note.id)}<details><summary>{note.title}</summary><p class="meta">{note.markdown}</p></details>{:else}<p class="meta">No notes in this project.</p>{/each}
+      {#each project.notes as note (note.id)}<details><summary>{note.title}</summary><p class="meta note-preview">{note.markdown}</p></details>{:else}<p class="meta">No notes in this project.</p>{/each}
     </li>
-    <li class="card"><div class="spread"><h3>Repository &amp; diff</h3>{#if project.diffs[0]}<a class="btn sm" href={href('review', $focus.main, project.diffs[0].id)} onclick={dismiss}>See diff</a>{/if}</div>
-      {#if project.diffs[0]}<p class="meta"><code>{project.diffs[0].repo.branch}</code></p><p class="meta">{project.diffs[0].repo.summary}</p>{:else}<p class="meta">No diff was captured for this project.</p>{/if}
-    </li>
+    {#if project.schedules.length}
+      <li class="card"><h3>Schedules</h3>
+        {#each project.schedules as sched (sched.id)}<p class="meta spread"><span>{sched.title}</span><time class="mono" datetime={sched.at}>{timeLabel(sched.at)}</time></p>{/each}
+      </li>
+    {/if}
+    {#if !$live || project.diffs[0]}
+      <li class="card"><div class="spread"><h3>Repository &amp; diff</h3>{#if project.diffs[0]}<a class="btn sm" href={href('review', $focus.main, project.diffs[0].id)} onclick={dismiss}>See diff</a>{/if}</div>
+        {#if project.diffs[0]}<p class="meta"><code>{project.diffs[0].repo.branch}</code></p><p class="meta">{project.diffs[0].repo.summary}</p>{:else}<p class="meta">No diff was captured for this project.</p>{/if}
+      </li>
+    {/if}
   </ul>
 </Dialog>
 
@@ -146,30 +182,30 @@
   <p class="meta">Commands for {task?.page.title ?? 'task chat'}. No command sends automatically.</p>
   <ul class="list">
     <li><a class="attention" href={href('review')} onclick={dismiss}><span class="headline">/diff</span><span class="meta">Open the evidence beside chat</span></a></li>
-    <li><a class="attention" href={href('board')} onclick={dismiss}><span class="headline">/board</span><span class="meta">Open Workbench tasks</span></a></li>
+    <li><a class="attention" href={href('board')} onclick={dismiss}><span class="headline">/board</span><span class="meta">Open {project.project.title} tasks</span></a></li>
     <li><button class="attention" type="button" onclick={() => addDraft('Could you include what passed and what remains unverified?')}><span class="headline">/review</span><span class="meta">Insert a review template into the draft</span></button></li>
   </ul>
 </Dialog>
 
 <Dialog id="mentions" title="Mention" phone>
   <label>Filter references<input type="search" bind:value={mention}></label>
-  <p class="meta">Insert a fixture reference. File contents are not copied.</p>
+  <p class="meta">Insert a reference. File contents are not copied.</p>
   <ul class="list">
     {#each project.files.filter(file => file.path.toLowerCase().includes(mention.toLowerCase())) as file (file.id)}
-      <li><button class="attention" type="button" onclick={() => addDraft('@' + file.path)}><span class="headline">{file.path}</span><span class="meta">Workbench, fixture file</span></button></li>
+      <li><button class="attention" type="button" onclick={() => addDraft('@' + file.path)}><span class="headline">{file.path}</span><span class="meta">{project.project.title}</span></button></li>
     {:else}<li><p class="meta">No matching references.</p></li>{/each}
   </ul>
 </Dialog>
 
 <Dialog id="attachments" title="Attachments" phone>
-  <p class="muted body-sm">Attachments aren’t available in fixture mode.</p>
-  <p class="meta rule mt-3">Preview only. No picker, upload or local file access.</p>
+  <p class="muted body-sm">Attachments aren’t available in this mode.</p>
+  <p class="meta rule mt-3">No picker, upload or local file access.</p>
 </Dialog>
 
 <Dialog id="actions" title="Message actions" phone>
   <p class="meta">No action sends a message.</p>
   <ul class="list">
-    <li><button class="attention" type="button" onclick={copyText} disabled={!excerpt?.markdown}><span class="headline">Copy plain text</span><span class="meta">Copy this fixture turn</span></button></li>
+    <li><button class="attention" type="button" onclick={copyText} disabled={!excerpt?.markdown}><span class="headline">Copy plain text</span><span class="meta">{$live ? 'Copy this turn' : 'Copy this fixture turn'}</span></button></li>
     <li><button class="attention" type="button" onclick={() => excerpt && addDraft('> ' + excerpt.markdown, $messageActions?.conversationId)} disabled={!excerpt?.markdown}><span class="headline">Quote in draft</span><span class="meta">Nothing sends automatically</span></button></li>
   </ul>
   {#if copyStatus}<p class="receipt mt-2" role="status">{copyStatus}</p>{/if}
@@ -212,11 +248,8 @@
   </div>
 </Dialog>
 
-<Dialog id="pair" title={$live ? 'This device' : 'Pair this device'} phone>
-  {#if $live}
-  <p class="muted body-sm mb-3">This browser is paired read only for 30 days. Chat, task and terminal grants are separate.</p>
-  <p class="meta">To remove it, run <code>agent ui devices</code> and <code>agent ui revoke</code> on the host. This page returns to pairing on its next read.</p>
-  {:else}
+{#if !$live}
+<Dialog id="pair" title="Pair this device" phone>
   <p class="muted body-sm mb-3">A later phase connects to your private workspace with a single-use code that expires in ten minutes. No pairing is available in this preview.</p>
   <label>Pairing code<input type="text" disabled placeholder="Not available in fixture mode"></label>
   <p class="meta">Example access: read only for 30 days. Chat, task and terminal grants are separate.</p>
@@ -225,8 +258,8 @@
     <button class="btn sm" type="button" onclick={() => devicePreview = 'expired'}>Preview expired code</button>
   </div>
   {#if devicePreview}<p class="receipt mt-2" role="status">{devicePreview === 'offline' ? 'Fixture offline. Last observed ' + timeLabel(snapshot.observedAt) + '. Reading is available. Sending is off.' : 'Fixture code expired. Request a new code from the CLI in a later phase.'}</p>{/if}
-  {/if}
 </Dialog>
+{/if}
 
 <Dialog id="notifications" title="Notifications">
   <p class="meta">{snapshot.notifications.length}&nbsp;unread. Snoozing does not clear Needs you.</p>
@@ -249,7 +282,7 @@
   </ul>
 </Dialog>
 
-<Dialog id="health" title="Usage &amp; session health">
+<Dialog id="health" title="Usage &amp; session health" phone>
   {#if usage}
     <div class="stack">
       <div class="card">
@@ -258,11 +291,17 @@
         {#if usage.contextPercent !== undefined}<progress class="fixture-meter warn" value={usage.contextPercent} max="100" aria-label="Context used"></progress>{/if}
         <p class="meta">Observed at {timeLabel(usage.observedAt)}. Task sessions do not rotate.</p>
       </div>
-      {#each usage.pools as pool (pool.name + pool.window)}
+      {#each usage.pools as pool (pool.name + ':' + pool.window)}
         <div class="card usage-row">
-          <div class="spread"><h3>Shared {pool.name} pool</h3><span class="meta mono">{percentLabel(pool.usedPercent)}</span></div>
+          <div class="spread">
+            <h3>{pool.name}</h3>
+            <span class="row row-tight">
+              {#if pool.stale}<span class="status wait">Stale</span>{/if}
+              <span class="meta mono">{percentLabel(pool.usedPercent)}</span>
+            </span>
+          </div>
           <progress class="fixture-meter" value={pool.usedPercent} max="100" aria-label={pool.name + ' usage'}></progress>
-          <p class="meta spread"><span>{pool.window}</span><span>Resets {dayTimeLabel(pool.resetsAt, snapshot.observedAt)}</span></p>
+          <p class="meta spread"><span>{pool.window}</span>{#if pool.resetsAt}<span>Resets {dayTimeLabel(pool.resetsAt, snapshot.observedAt)}</span>{/if}</p>
         </div>
       {:else}<p class="meta">No shared pool usage was reported.</p>{/each}
     </div>
@@ -275,7 +314,7 @@
   <ul class="list">
     {#if initialModel}<li class="card spread"><span>{initialModel}</span><span class="status pass">Active</span></li>
     {:else}<li><p class="meta">No active model was reported.</p></li>{/if}
-    <li class="card spread"><span>DeepSeek Flash</span><span class="count">Later</span></li>
+    {#if !$live}<li class="card spread"><span>DeepSeek Flash</span><span class="count">Later</span></li>{/if}
   </ul>
 </Dialog>
 
@@ -285,12 +324,12 @@
   <p class="meta rule mt-3">This preview does not connect to Rex or accept terminal input.</p>
 </Dialog>
 
-<Dialog id="receipts" title="Fixture delivery receipts" phone>
-  <p class="meta">Synthetic delivery history. This preview cannot send anything.</p>
+<Dialog id="receipts" title={$live ? 'Delivery receipts' : 'Fixture delivery receipts'} phone>
+  {#if !$live}<p class="meta">Synthetic delivery history. This preview cannot send anything.</p>{/if}
   <ul class="list">
     {#each receipts as receipt (receipt.id)}
       <li class="card">
-        <div class="spread"><span class:wait={receipt.status === 'queued'} class:pass={receipt.status === 'observed'} class="status capitalize">{receipt.status}</span><time class="meta mono" datetime={receipt.at}>{timeLabel(receipt.at)}</time></div>
+        <div class="spread"><span class:wait={receipt.status === 'queued'} class:pass={receipt.status === 'observed' || receipt.status === 'delivered'} class:block={receipt.status === 'failed' || receipt.status === 'uncertain'} class="status capitalize">{receipt.status}</span>{#if receipt.at}<time class="meta mono" datetime={receipt.at}>{timeLabel(receipt.at)}</time>{/if}</div>
         <p class="meta">{receipt.label}</p>
         {#if receipt.messageId}<a class="btn sm" href={href('chat',activeTarget,receipt.messageId)} onclick={dismiss}>Open observed turn</a>{/if}
       </li>

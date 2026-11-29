@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Icon from './Icon.svelte';
   import { live } from './api';
   import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel } from './state';
   import type { Snapshot, TimelineItem } from './types';
@@ -30,7 +31,7 @@
   </article>
 {/snippet}
 
-<main class="page-today">
+<main class="page-today" class:today-with-nav={$live}>
   <div class="today">
     <header class="today-hero">
       <div class="today-hero-copy">
@@ -40,7 +41,11 @@
       </div>
       <div class="row">
         <a class="btn primary" href={href('needs')}>Needs you <span class="count">{snapshot.attention.filter(item => item.kind !== 'ready').length}</span></a>
-        {#if !$live}<button type="button" class="btn" onclick={() => openDialog('capture')}>Quick capture</button>{/if}
+        {#if $live}
+          <a class="btn" href={href('projects')}>Projects</a>
+        {:else}
+          <button type="button" class="btn" onclick={() => openDialog('capture')}>Quick capture</button>
+        {/if}
       </div>
     </header>
     <div class="today-grid">
@@ -71,4 +76,13 @@
       </aside>
     </div>
   </div>
+  {#if $live}
+    <nav class="phone-nav today-bottom-nav" aria-label="Phone navigation">
+      {#each [{id:'needs', title:'Needs you'}, {id:'today', title:'Today'}, {id:'projects', title:'Projects'}] as const as item (item.id)}
+        <a class="navitem" href={href(item.id)} aria-current={item.id === 'today' ? 'page' : undefined}>
+          <Icon name={item.id}/><span>{item.title}</span>
+        </a>
+      {/each}
+    </nav>
+  {/if}
 </main>

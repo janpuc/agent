@@ -62,7 +62,7 @@
             <span class="meta">{usage.rotationDue ? 'Rotation due' : 'Usage & health'}</span>
           </button>
         {/if}
-        <p class="meta px-1">{$live ? 'Live, read only' : 'Fixture workspace'}</p>
+        <p class="meta px-1">{$live ? 'Live' : 'Fixture workspace'}</p>
       </div>
     </aside>
 
@@ -88,7 +88,7 @@
         </div>
         {#each main?.items ?? [] as message (message.id)}
           <Message {message} surface="work" conversationId={projectId}/>
-        {:else}<p class="meta">No messages yet. You can write a local draft below.</p>{/each}
+        {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
       </div>
       <Composer id={projectId} title={project.project.title} mode="work"/>
     </section>
@@ -115,7 +115,7 @@
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
             {#each aside.items.filter(m => !m.surface && m.role !== 'system' && !m.relatedTaskId) as message (message.id)}
               <Message {message} surface="side" conversationId={taskId}/>
-            {:else}<p class="meta">No messages yet. You can write a local draft below.</p>{/each}
+            {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
           {:else}
             <h2 id="side-title">Task chat</h2>
             <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>
