@@ -193,6 +193,11 @@ func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
 		}
 		break
 	}
+	// The title is often a whole paragraph and every caller clips it to a line, so clip first and
+	// redact only that, regexp cost grows with the text.
+	if runes := []rune(meta.Title); len(runes) > 240 {
+		meta.Title = string(runes[:240])
+	}
 	meta.Ticket, meta.Status, meta.Title = redactString(meta.Ticket), redactString(meta.Status), redactString(meta.Title)
 	return meta, nil
 }
