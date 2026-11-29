@@ -167,7 +167,8 @@
 
 <header class="band">
   <a class="brand" href={href('home')}><Mark size={22}/>Rex</a>
-  <nav aria-label="Cockpit screens" hidden={$pairingRequired}>
+  <!-- Phone, Mac and Terminal switch preview layouts of the fixtures. The live app has the bottom bar. -->
+  <nav aria-label="Cockpit screens" hidden={$pairingRequired || $live}>
     {#each nav as item (item.id)}
       <a href={href(item.id)} aria-current={(item.views as readonly string[]).includes($route.view) ? 'page' : undefined}>{item.label}</a>
     {/each}
