@@ -120,6 +120,36 @@ type uiNote struct {
 	Markdown string `json:"markdown"`
 }
 
+type uiReceipt struct {
+	ID     string `json:"id"`
+	Status string `json:"status"`
+	At     string `json:"at"`
+	Label  string `json:"label"`
+	Steer  bool   `json:"steer,omitempty"`
+}
+
+func liveReceipts(root, project, task string) []uiReceipt {
+	raw := view.ListDeliveryReceipts(root, project, task)
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]uiReceipt, 0, len(raw))
+	for _, r := range raw {
+		label := "Message"
+		if r.Steer {
+			label = "Steer message"
+		}
+		out = append(out, uiReceipt{
+			ID:     r.ID,
+			Status: r.Status,
+			At:     r.At,
+			Label:  label,
+			Steer:  r.Steer,
+		})
+	}
+	return out
+}
+
 // stamp returns value as RFC 3339 when it parses as one, else empty.
 func stamp(value string) string {
 	at, err := time.Parse(time.RFC3339, value)

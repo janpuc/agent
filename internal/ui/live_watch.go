@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"sync"
 	"time"
 
@@ -42,10 +43,11 @@ func (h *liveHandler) watchInterval() time.Duration {
 func (h *liveHandler) currentWatch() liveWatch {
 	h.watches.mu.Lock()
 	defer h.watches.mu.Unlock()
-	if !h.watches.at.IsZero() && time.Since(h.watches.at) < h.watchInterval()/2 {
+	now := h.now()
+	if !h.watches.at.IsZero() && now.Sub(h.watches.at) < h.watchInterval()/2 {
 		return h.watches.last
 	}
-	h.watches.last, h.watches.at = h.watch(), time.Now()
+	h.watches.last, h.watches.at = h.watch(), now
 	return h.watches.last
 }
 
@@ -71,29 +73,43 @@ func (h *liveHandler) watch() liveWatch {
 	return w
 }
 
-// watchChat records the session file's size and time under the conversation id, the same file
-// serveLiveChat would read.
+// watchChat records the session file's size and time plus the mailbox receipt fingerprint
+// under the conversation id, so queued-to-delivered transitions emit chat.appended too.
 func (h *liveHandler) watchChat(chats map[string]string, project, task string) {
 	cwd := filepath.Join(h.vh.Root, project)
 	if task != "" {
 		cwd = filepath.Join(cwd, "tasks", task)
 	}
-	reader, err := view.NewChatReader(h.vh.Home, cwd, project, task)
-	if err != nil {
+	sessionSig := ""
+	if reader, err := view.NewChatReader(h.vh.Home, cwd, project, task); err == nil {
+		if info, err := os.Lstat(reader.Path); err == nil && info.Mode().IsRegular() {
+			sessionSig = fmt.Sprintf("%d.%d", info.Size(), info.ModTime().UnixNano())
+		}
+	}
+	mailSig := view.MailboxFingerprint(h.vh.Root, project, task)
+	if sessionSig == "" && mailSig == "" {
 		return
 	}
-	info, err := os.Lstat(reader.Path)
-	if err != nil || !info.Mode().IsRegular() {
-		return
+	sig := sessionSig
+	if mailSig != "" {
+		sum := sha256.Sum256([]byte(mailSig))
+		sig += "." + hex.EncodeToString(sum[:6])
 	}
-	chats[conversationID(project, task)] = fmt.Sprintf("%d.%d", info.Size(), info.ModTime().UnixNano())
+	chats[conversationID(project, task)] = sig
 }
 
 // watchFrames lists the event frames from one poll to the next: chat.appended for each
-// conversation whose session file changed and resource.changed when the snapshot did.
+// conversation whose session file or delivery receipts changed and resource.changed when the
+// snapshot did.
 func watchFrames(prev, next liveWatch, seq *int64) []string {
 	var frames []string
-	for id, revision := range next.chats {
+	ids := make([]string, 0, len(next.chats))
+	for id := range next.chats {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		revision := next.chats[id]
 		if prev.chats[id] == revision {
 			continue
 		}

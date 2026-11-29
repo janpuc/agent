@@ -238,12 +238,15 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.serveLiveProject(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/conversations/"):
-		if r.Method != http.MethodGet && r.Method != http.MethodHead {
-			w.Header().Set("Allow", "GET, HEAD")
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			h.serveLiveChat(w, r)
+		case http.MethodPost:
+			h.serveLiveChatWrite(w, r)
+		default:
+			w.Header().Set("Allow", "GET, HEAD, POST")
 			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
-			return
 		}
-		h.serveLiveChat(w, r)
 	case r.URL.Path == "/api/v1/events":
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", "GET")
@@ -312,7 +315,7 @@ func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 	upcoming, completed := h.liveToday(now, "")
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"mode":         "live",
-		"capabilities": map[string]any{"read": true, "write": false, "terminalSnapshot": false, "terminalControl": false},
+		"capabilities": map[string]any{"read": true, "write": true, "terminalSnapshot": false, "terminalControl": false},
 		"observedAt":   now.UTC().Format(time.RFC3339),
 		"eventCursor":  fmt.Sprintf("live:%d", now.Unix()),
 		"timeZone":     "Europe/Warsaw",
@@ -444,34 +447,38 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "not_found", "")
 			return
 		}
-	}
-	reader, err := view.NewChatReader(h.vh.Home, cwd, projectName, task)
-	if err != nil {
+	} else if !exists(cwd) {
 		writeError(w, r, http.StatusNotFound, "not_found", "")
 		return
 	}
-
-	limit := defaultPageLimit
-	if lv := r.URL.Query().Get("limit"); lv != "" {
-		if n, err := strconv.Atoi(lv); err == nil && n > 0 && n <= maxPageLimit {
-			limit = n
-		}
-	}
-	before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
-	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
-
 	var messages []view.Message
 	var oldest, next int64
 	var hasMore bool
-	switch {
-	case after > 0:
-		messages, next, _, err = reader.ReadNew(after)
-	default:
-		messages, oldest, next, hasMore, err = reader.ReadPage(max(before, 0), limit)
-	}
-	if err != nil {
-		writeError(w, r, http.StatusInternalServerError, "internal", "")
-		return
+	reader, err := view.NewChatReader(h.vh.Home, cwd, projectName, task)
+	if err == nil {
+		limit := defaultPageLimit
+		if lv := r.URL.Query().Get("limit"); lv != "" {
+			if n, err := strconv.Atoi(lv); err == nil && n > 0 && n <= maxPageLimit {
+				limit = n
+			}
+		}
+		before, _ := strconv.ParseInt(r.URL.Query().Get("before"), 10, 64)
+		after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+
+		switch {
+		case after > 0:
+			var reset bool
+			messages, next, reset, err = reader.ReadNew(after)
+			if err == nil && reset {
+				messages, oldest, next, hasMore, err = reader.ReadPage(0, limit)
+			}
+		default:
+			messages, oldest, next, hasMore, err = reader.ReadPage(max(before, 0), limit)
+		}
+		if err != nil {
+			writeError(w, r, http.StatusInternalServerError, "internal", "")
+			return
+		}
 	}
 
 	page := map[string]any{
@@ -483,6 +490,9 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 		"revision":    fmt.Sprintf("live:%d", next),
 		"messages":    liveMessages(messages),
 		"eventCursor": fmt.Sprintf("live:%d", h.now().Unix()),
+	}
+	if receipts := liveReceipts(h.vh.Root, projectName, task); len(receipts) > 0 {
+		page["receipts"] = receipts
 	}
 	if task != "" {
 		page["identity"] = map[string]any{"taskId": task}

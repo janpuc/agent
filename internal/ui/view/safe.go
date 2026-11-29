@@ -97,6 +97,21 @@ func (a Anchor) ReadDir(relative string) ([]fs.DirEntry, error) {
 	return kept, nil
 }
 
+// ReadDirFixed lists entries of a fixed absolute directory path, walking from / without
+// following any symlink component. Hidden directory components are allowed for internal paths
+// such as .agent/messages; caller validates filenames.
+func ReadDirFixed(path string) ([]fs.DirEntry, error) {
+	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
+		return nil, errors.New("path must be clean and absolute")
+	}
+	dir, err := openPinned("/", strings.TrimPrefix(path, "/"), true, true)
+	if err != nil {
+		return nil, err
+	}
+	defer dir.Close()
+	return dir.ReadDir(-1)
+}
+
 // OpenRegularFile reads a fixed absolute path, walking it from / without following any
 // symlink component. Hidden components are allowed, since these are internal paths such as
 // ~/.pi/agent/usage.json, never paths from a request.
