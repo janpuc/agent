@@ -920,3 +920,31 @@ func TestSSEExitsOnStalledClient(t *testing.T) {
 		})
 	}
 }
+
+func TestValidCanonicalHost(t *testing.T) {
+	for _, ok := range []string{"aether.example.ts.net", "aether.example.ts.net:9443", "localhost:8443"} {
+		if err := validCanonicalHost(ok); err != nil {
+			t.Errorf("%q refused: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "aether.example.ts.net:443", "Aether.example.ts.net", "https://aether.example.ts.net", "aether.example.ts.net/x", "aether.example.ts.net:0", "aether.example.ts.net:99999", "a b", "user@host"} {
+		if err := validCanonicalHost(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
+
+func TestGateWithoutPort(t *testing.T) {
+	h := &liveHandler{canonicalHost: "aether.example.ts.net", trustedUser: "test@example.com"}
+	r := httptest.NewRequest(http.MethodGet, "http://localhost/api/v1/snapshot", nil)
+	r.Header.Set("X-Forwarded-Host", "aether.example.ts.net")
+	r.Header.Set("X-Forwarded-Proto", "https")
+	r.Header.Set("Tailscale-User-Login", "test@example.com")
+	if err := h.liveAuthorize(r); err != nil {
+		t.Fatalf("gate refused the bare host: %v", err)
+	}
+	r.Header.Set("X-Forwarded-Host", "aether.example.ts.net:9443")
+	if err := h.liveAuthorize(r); err == nil {
+		t.Fatal("gate accepted a host with a port against a bare canonical host")
+	}
+}

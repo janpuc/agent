@@ -45,13 +45,33 @@ type liveHandler struct {
 	watches         watchCache
 }
 
+// validCanonicalHost accepts the name browsers use, with a port for any port but 443. Serve sends
+// X-Forwarded-Host without the port on 443, and the gate compares it exactly.
+func validCanonicalHost(host string) error {
+	name := host
+	if strings.Contains(host, ":") {
+		var port string
+		var err error
+		if name, port, err = net.SplitHostPort(host); err != nil {
+			return fmt.Errorf("--canonical-host must be host or host:port: %w", err)
+		}
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 || n == 443 {
+			return fmt.Errorf("--canonical-host port %q is not 1-65535 except 443, which is written without a port", port)
+		}
+	}
+	if name == "" || strings.ContainsAny(name, " /\\@?#[]") || name != strings.ToLower(name) {
+		return fmt.Errorf("--canonical-host %q is not a lower case host name", host)
+	}
+	return nil
+}
+
 // newLiveHandler builds the live handler.
 func newLiveHandler(cfg LiveConfig) (*liveHandler, error) {
 	if cfg.CanonicalHost == "" || cfg.TrustedUser == "" {
 		return nil, fmt.Errorf("--canonical-host and --trusted-user are required in live mode")
 	}
-	if _, _, err := net.SplitHostPort(cfg.CanonicalHost); err != nil {
-		return nil, fmt.Errorf("--canonical-host must be host:port: %w", err)
+	if err := validCanonicalHost(cfg.CanonicalHost); err != nil {
+		return nil, err
 	}
 	if cfg.SocketPath != "" && (!filepath.IsAbs(cfg.SocketPath) || filepath.Clean(cfg.SocketPath) != cfg.SocketPath) {
 		return nil, fmt.Errorf("--socket must be a clean absolute path")

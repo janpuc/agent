@@ -33,7 +33,7 @@ func uiEntry(args []string) error {
 	port := command.Int("port", 8791, "loopback port")
 	live := command.Bool("live", false, "serve live cockpit data (requires --canonical-host and --trusted-user)")
 	socket := command.String("socket", "", "Unix socket path for live mode (default ~/.local/state/agents/ui/cockpit.sock)")
-	canonicalHost := command.String("canonical-host", "", "public hostname:port (e.g. aether.example.ts.net:9443)")
+	canonicalHost := command.String("canonical-host", "", "public host name as browsers see it, with :port unless it is 443 (e.g. aether.example.ts.net or aether.example.ts.net:9443)")
 	trustedUser := command.String("trusted-user", os.Getenv("AGENT_UI_TRUSTED_USER"), "Tailscale user login email")
 	trustedPeerUID := command.Int("trusted-peer-uid", 0, "trusted Unix peer UID for SO_PEERCRED (default 0: root)")
 	stateDir := command.String("state-dir", "", "throwaway state directory for rehearsal (default real home)")
