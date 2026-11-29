@@ -120,3 +120,12 @@
   .band .theme-toggle { grid-column: 2; grid-row: 1; }
   .band nav { grid-column: 1 / -1; justify-content: space-around; }
 }
+/* Platform turns (reports, folds, handoffs, task briefs) are collapsed cards, never Jan's bubble. */
+.system-turn { padding: 0; gap: 0; }
+.system-turn > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 12px; cursor: pointer; list-style: none; }
+.system-turn > summary::-webkit-details-marker { display: none; }
+.system-turn > summary::before { content: ''; flex: none; width: 5px; height: 5px; border-right: 1.4px solid currentColor; border-bottom: 1.4px solid currentColor; transform: rotate(-45deg); transition: transform 0.12s ease; color: var(--ink-muted); }
+.system-turn[open] > summary::before { transform: rotate(45deg); }
+.system-turn > summary .byline { flex: 1; justify-content: space-between; }
+.system-turn[open] > summary { border-bottom: 1px solid var(--line); }
+.system-body { padding: 10px 12px; max-height: 60vh; overflow: auto; font-size: var(--text-sm); }

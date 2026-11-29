@@ -2,7 +2,7 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import { focus, live, rooms } from './api';
-  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, theme, timeLabel } from './state';
+  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, statusLabel, theme, timeLabel } from './state';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
   let { snapshot, project }: { snapshot: Snapshot; project?: ProjectDetail } = $props();
@@ -142,7 +142,7 @@
         <div class="stack-xs mt-1">
           {#each project.tasks.filter(t => t.column !== 'closed') as task (task.id)}
             <a class="attention" href={href('chat', task.conversationId)} onclick={dismiss}>
-              <span class="spread"><span class="headline">{task.title}</span><span class={'status capitalize ' + statusClass[task.status]}>{task.status}</span></span>
+              <span class="spread"><span class="headline">{task.title}</span><span class={'status ' + statusClass[task.status]}>{statusLabel[task.status]}</span></span>
               <span class="meta mono">{task.id} ({task.summary})</span>
             </a>
           {:else}<p class="meta">No open tasks in this project.</p>{/each}

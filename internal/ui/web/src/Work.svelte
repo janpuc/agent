@@ -7,7 +7,8 @@
   import Diff from './Diff.svelte';
   import Board from './Board.svelte';
   import Icon from './Icon.svelte';
-  import { href, openDialog, percentLabel, statusClass } from './state';
+  import { href, openDialog, percentLabel, statusClass, statusLabel } from './state';
+  import { needsCount } from './attention';
   import type { Route } from './state';
   import type { ProjectDetail, Snapshot } from './types';
 
@@ -29,7 +30,7 @@
     <aside class="rail" aria-label="Workspace navigation">
       <nav aria-label="Workspace views">
         <button class="navitem" type="button" aria-keyshortcuts="Meta+K Control+K" onclick={() => openDialog('palette')}><span>Commands</span><kbd aria-hidden="true">⌘K</kbd></button>
-        <a class="navitem" href={href('needs')}><span>Needs you</span><span class="count wait">{snapshot.attention.filter(item => item.kind !== 'ready').length}</span></a>
+        <a class="navitem" href={href('needs')}><span>Needs you</span><span class="count wait">{needsCount(snapshot.attention)}</span></a>
         <a class="navitem" href={href('today')}><span>Today</span><span class="count">{snapshot.today.changes.length}</span></a>
         <a class="navitem" href={href('projects')}><span>Projects</span></a>
         <button class="navitem" type="button" onclick={() => openDialog('notifications')}><span>Notifications</span><span class="count">{snapshot.notifications.length}</span></button>
@@ -38,7 +39,7 @@
         <p class="rail-heading" id="rail-projects">Pinned projects</p>
         {#each snapshot.projects as p (p.id)}
           {#if $live}
-            <a class="navitem" href={href('review', p.id)} aria-current={p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={p.status}></span></a>
+            <a class="navitem" href={href('review', p.id)} aria-current={p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={statusLabel[p.status]}></span></a>
           {:else if p.id === 'workbench'}
             <a class="navitem" href={href('review')} aria-current="page"><span>{p.title}</span><span class="rail-dot working" aria-label="Working"></span></a>
           {:else if p.id === 'scratch'}
@@ -69,7 +70,7 @@
     <section class="workspace-pane" aria-labelledby="primary-title">
       <header class="top">
         <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
-          {#if main}<span class={'status capitalize ' + statusClass[main.page.status]}>{main.page.status}</span>{/if}
+          {#if main}<span class={'status ' + statusClass[main.page.status]}>{statusLabel[main.page.status]}</span>{/if}
         </div>
         <div class="row row-snug">
           {#if main?.page.model}<button type="button" class="btn sm" onclick={() => openDialog('mac-model')}>{main.page.model}</button>{/if}
@@ -110,7 +111,7 @@
           {#if aside}
             <div class="spread">
               <div><p class="eyebrow">Task conversation</p><h2 id="side-title">{aside.page.title}</h2></div>
-              <span class={'status capitalize ' + statusClass[aside.page.status]}>{aside.page.status}</span>
+              <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
             </div>
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
             {#each aside.items.filter(m => !m.surface && m.role !== 'system' && !m.relatedTaskId) as message (message.id)}

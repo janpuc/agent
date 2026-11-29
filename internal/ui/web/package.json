@@ -8,7 +8,8 @@
   },
   "scripts": {
     "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.node.json",
-    "build": "vite build"
+    "build": "vite build",
+    "test": "node --test src/attention.test.ts"
   },
   "dependencies": {
     "marked": "18.3.0",

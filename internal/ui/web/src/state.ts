@@ -89,6 +89,8 @@ export function dayLabel(at: string) {
   return `${part('weekday')}, ${part('day')} ${part('month')}`;
 }
 export const statusClass: Record<Status, string> = { working: 'pass', idle: '', waiting: 'wait', blocked: 'block', stopped: '', unknown: '', closing: 'wait' };
+// One label per status on every screen. waiting means items need Jan, closing that the task is ready to close.
+export const statusLabel: Record<Status, string> = { working: 'Working', idle: 'Idle', waiting: 'Needs you', blocked: 'Blocked', stopped: 'Stopped', unknown: 'Unknown', closing: 'Ready to close' };
 export const attentionClass = { blocker: 'block', decision: 'wait', ready: 'pass' };
 
 export type Theme = 'system' | 'light' | 'dark';

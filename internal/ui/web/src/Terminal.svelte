@@ -3,7 +3,7 @@
   import Composer from './Composer.svelte';
   import Message from './Message.svelte';
   import Icon from './Icon.svelte';
-  import { href, openDialog, timeLabel, statusClass } from './state';
+  import { href, openDialog, timeLabel, statusClass, statusLabel } from './state';
   import type { Terminal } from './types';
 
   let { terminal, projectId }: { terminal: Terminal; projectId: string } = $props();
@@ -33,7 +33,7 @@
       <header class="top">
         <div class="top-title"><h1 id="terminal-chat-title" title={room?.page.title ?? 'Terminal preview'}>{room?.page.title ?? 'Terminal preview'}</h1><span class="meta mono">{terminal.sessionId}</span></div>
         <div class="row row-tight">
-          {#if room}<span class={'status capitalize ' + statusClass[room.page.status]}>{room.page.status}</span>{/if}
+          {#if room}<span class={'status ' + statusClass[room.page.status]}>{statusLabel[room.page.status]}</span>{/if}
           <button type="button" class="btn quiet sm narrow-only" onclick={() => {
             document.getElementById('terminal-context')?.scrollIntoView({ block: 'start' });
           }}>Snapshot</button>

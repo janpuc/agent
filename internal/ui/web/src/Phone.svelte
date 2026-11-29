@@ -6,7 +6,8 @@
   import ConversationStatus from './ConversationStatus.svelte';
   import { focus, live, projects, refreshProject, rooms, refreshRoom } from './api';
   import type { ConversationSource } from './api';
-  import { attentionClass, countLabel, dayLabel, focusPhoneDraft, go, href, openDialog, openSource, returnAttention, statusClass, timeLabel, zoneLabel } from './state';
+  import { attentionClass, countLabel, dayLabel, focusPhoneDraft, go, href, openDialog, openSource, returnAttention, statusClass, statusLabel, timeLabel, zoneLabel } from './state';
+  import { triageLabel } from './attention';
   import type { Route } from './state';
   import type { Snapshot } from './types';
 
@@ -14,11 +15,8 @@
   let id = $derived(route.conversationId ?? $focus.task);
   let room = $derived($rooms[id]);
   let roomMessages = $derived(room?.items.filter(m => !m.surface) ?? []);
-  const groups = [{kind:'blocker', title:'Blocked'}, {kind:'decision', title:'Decision'}, {kind:'ready', title:'Ready to read'}] as const;
-  let triage = $derived(['blocker', 'decision'].map(kind => {
-    const count = snapshot.attention.filter(item => item.kind === kind).length;
-    return count ? countLabel(count, kind) : '';
-  }).filter(Boolean).join(' and '));
+  const groups = [{kind:'blocker', title:'Blocked'}, {kind:'decision', title:'Decisions'}, {kind:'ready', title:'Replies to read'}] as const;
+  let triage = $derived(triageLabel(snapshot.attention));
   let chatScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
   let lastScrolled = $state('');
@@ -89,7 +87,7 @@
       <div class="phone-scroll hero">
         <p class="eyebrow">{dayLabel(snapshot.observedAt)}, {zoneLabel(snapshot.observedAt)}</p>
         <h1 id="needs-title">Needs you</h1>
-        {#if triage}<p class="muted body-sm">Review {triage}.</p>
+        {#if triage}<p class="muted body-sm">{triage}.</p>
         {:else if !snapshot.attention.length}<p class="meta">Nothing needs your attention right now.</p>{/if}
         {#each groups as group (group.kind)}
           {@const items = snapshot.attention.filter(item => item.kind === group.kind).sort((a,b) => a.at.localeCompare(b.at))}
@@ -119,7 +117,7 @@
         {#each snapshot.projects as project (project.id)}
           {#if project.id === 'scratch' && !$live}
             <article class="card">
-              <div class="spread"><h3>{project.title}</h3><span class="meta capitalize">{project.status}</span></div>
+              <div class="spread"><h3>{project.title}</h3><span class="meta">{statusLabel[project.status]}</span></div>
               <p class="meta">{project.summary}</p>
               <div class="row mt-1">
                 <button class="btn sm" type="button" onclick={() => openDialog('capture')}>New scratch</button>
@@ -128,7 +126,7 @@
             </article>
           {:else}
             <button class="attention" class:blocker={project.status === 'blocked'} type="button" onclick={() => project.status === 'blocked' ? openDialog('blocker') : go('chat', project.conversationId)}>
-              <span class="spread"><span class="headline">{project.title}</span><span class={'status capitalize ' + statusClass[project.status]}>{project.status}</span></span>
+              <span class="spread"><span class="headline">{project.title}</span><span class={'status ' + statusClass[project.status]}>{statusLabel[project.status]}</span></span>
               <span class="meta">{project.summary}</span>
             </button>
           {/if}
@@ -153,7 +151,7 @@
           </div>
           <div class="spread spread-end">
             <div><p class="eyebrow">{project?.title} / {isTask ? 'Task' : 'Project'}</p><h1 id="chat-title">{page.title}</h1></div>
-            <span class={'status capitalize ' + statusClass[page.status]}>{page.status}</span>
+            <span class={'status ' + statusClass[page.status]}>{statusLabel[page.status]}</span>
           </div>
         </header>
         <div class="phone-scroll turns" aria-label={page.title + ' timeline'} bind:this={chatScroller}>

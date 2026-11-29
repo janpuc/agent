@@ -62,6 +62,11 @@
       <span class="filechip"><span>{message.attachment.name}</span><span class="muted">fixture</span></span>
     {/if}
   </article>
+{:else if message.role === 'system' && message.heading}
+  <details class="message card system-turn" id={anchor} tabindex="-1">
+    <summary><span class="byline"><span>{message.heading}</span><time class="mono" datetime={message.at}>{timeLabel(message.at)}</time></span></summary>
+    <div class="system-body"><Markdown text={message.markdown}/></div>
+  </details>
 {:else if message.role === 'system'}
   <article class="message card" id={anchor} tabindex="-1">
     <p class="byline">Session note <time class="mono" datetime={message.at}>{timeLabel(message.at)}</time></p>

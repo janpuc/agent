@@ -106,6 +106,7 @@ type uiMessage struct {
 	At       string `json:"at"`
 	Role     string `json:"role"`
 	Markdown string `json:"markdown"`
+	Heading  string `json:"heading,omitempty"`
 }
 
 // uiHostUsage is the host-wide usage resource.
@@ -264,12 +265,15 @@ func (h *liveHandler) sessionActive(project string) bool {
 	return err == nil && info.Mode().IsRegular() && h.now().Sub(info.ModTime()) < recentActivity
 }
 
-// projectSummary is the one line under a project's name: what waits for Jan, then how many tasks
-// are open. Closed tasks and the generation number are not news.
+// projectSummary is the one line under a project's name: how many attention items need Jan, then
+// how many tasks are open. Closed tasks and the generation number are not news.
 func projectSummary(archived bool, waiting, open int, running bool) string {
 	var parts []string
-	if waiting > 0 {
-		parts = append(parts, strconv.Itoa(waiting)+" waiting for you")
+	switch {
+	case waiting == 1:
+		parts = append(parts, "1 needs you")
+	case waiting > 1:
+		parts = append(parts, strconv.Itoa(waiting)+" need you")
 	}
 	switch {
 	case open == 1:
@@ -291,7 +295,8 @@ func projectSummary(archived bool, waiting, open int, running bool) string {
 
 // liveProjects lists the host's projects. A project with something waiting for Jan comes first,
 // then working ones, then idle ones with open tasks, then the rest, archived last, each group by
-// name.
+// name. Its status is its own conversation's: working while a turn runs, else waiting when items
+// need Jan, else idle.
 func (h *liveHandler) liveProjects() ([]uiProject, error) {
 	projects, _, err := h.liveProjectsWithAttention(h.liveAttention())
 	return projects, err
@@ -326,10 +331,13 @@ func (h *liveHandler) liveProjectsWithAttention(attention []uiAttention) ([]uiPr
 		switch {
 		case p.Status == "archived":
 			status, rank = "stopped", 4
-		case waiting[p.ID] > 0:
-			status, rank = "waiting", 0
 		case running && h.sessionActive(p.ID):
 			status, rank = "working", 1
+		case waiting[p.ID] > 0:
+			status = "waiting"
+		}
+		if waiting[p.ID] > 0 && status != "stopped" {
+			rank = 0
 		}
 		rows = append(rows, row{uiProject{ID: p.ID, Title: p.Name, Status: status,
 			Summary: projectSummary(p.Status == "archived", waiting[p.ID], open, running), ConversationID: p.ID}, rank})
@@ -363,10 +371,10 @@ func (h *liveHandler) liveOneProject(name string, attention []uiAttention, open 
 	switch {
 	case archived:
 		status = "stopped"
-	case waiting > 0:
-		status = "waiting"
 	case running && h.sessionActive(name):
 		status = "working"
+	case waiting > 0:
+		status = "waiting"
 	}
 	return uiProject{
 		ID:             name,
@@ -409,7 +417,7 @@ func (h *liveHandler) liveAttention() []uiAttention {
 		if a.Task != "" {
 			subtitle += " / " + a.Task
 		}
-		kind, label, title := "decision", "Waiting", ""
+		kind, label, title := "decision", "Needs you", ""
 		if a.Why != idleWhy {
 			title = retained(a.Why, 120)
 		}
@@ -417,10 +425,10 @@ func (h *liveHandler) liveAttention() []uiAttention {
 			if question := h.pendingApproval(a.Project, a.Task); question != "" {
 				kind, label, title = "decision", "Decision needed", question
 			} else {
-				kind, label = "ready", "Turn ended"
+				kind, label = "ready", "Reply to read"
 				if title == "" {
 					if info, ok := taskInfo[a.Project][a.Task]; ok {
-						title = retained(info.Title, 120)
+						title = retained(taskTitle(a.Task, info.Title), 120)
 					}
 				}
 			}
@@ -552,9 +560,14 @@ func taskColumn(status string, waiting bool) string {
 	}
 }
 
-func taskStatus(column string, running bool) string {
+// taskStatus is one of working, waiting (needs you), closing (ready to close), idle or stopped.
+// An idle task whose last reply ends with TASK_CLOSE_READY is ready to close.
+func taskStatus(column string, running, closeReady bool) string {
 	switch column {
 	case "needs-you":
+		if closeReady {
+			return "closing"
+		}
 		return "waiting"
 	case "closing":
 		return "closing"
@@ -578,8 +591,12 @@ func clipMarkdown(text string, limit int) string {
 	return strings.TrimRight(string(runes[:limit]), " \t\n")
 }
 
+// titleSlack is how far past its limit a title may run to finish its first sentence.
+const titleSlack = 40
+
 // clipTitle keeps a brief or approval line readable as a title, preferring a complete first
-// sentence within limit, cutting at a word boundary, and avoiding an unclosed parenthesis.
+// sentence within limit or up to titleSlack past it, cutting at a word boundary, and avoiding an
+// unclosed parenthesis.
 func clipTitle(text string, limit int) string {
 	text = strings.Join(strings.Fields(text), " ")
 	runes := []rune(text)
@@ -595,6 +612,20 @@ func clipTitle(text string, limit int) string {
 	}
 	if best >= 0 {
 		return window[:best+1]
+	}
+	// A first sentence that ends just past the limit is finished rather than cut mid clause.
+	wide := string(runes[:min(len(runes), limit+titleSlack)])
+	first := -1
+	for _, end := range []string{". ", "? ", "! "} {
+		if i := strings.Index(wide[len(window):], end); i >= 0 && (first < 0 || i < first) {
+			first = i
+		}
+	}
+	if first >= 0 {
+		return wide[:len(window)+first+1]
+	}
+	if len(runes) <= limit+titleSlack {
+		return text
 	}
 	cut := window
 	if i := strings.LastIndex(cut, " "); i > limit/2 {
@@ -640,7 +671,8 @@ func (h *liveHandler) liveTasksWithAttention(project string, attention []uiAtten
 			summary = t.Ticket + ", " + summary
 		}
 		running := column != "closed" && ws.RunningTask(folder, t.ID)
-		list = append(list, uiTask{ID: t.ID, Title: clipTitle(t.Title, 160), Status: taskStatus(column, running), Column: column, Summary: summary, ConversationID: id})
+		ready := column == "needs-you" && h.closeReady(project, t.ID)
+		list = append(list, uiTask{ID: t.ID, Title: clipTitle(taskTitle(t.ID, t.Title), 160), Status: taskStatus(column, running, ready), Column: column, Summary: summary, ConversationID: id})
 	}
 	return list, open
 }
@@ -685,7 +717,8 @@ func (h *liveHandler) usagePools() (string, bool, []uiPool, bool) {
 	return stamp(summary.FetchedAt), summary.Stale, pools, true
 }
 
-// liveMessages renders session entries as cockpit turns. Tool results and thinking stay out of
+// liveMessages renders session entries as cockpit turns. A user turn the platform wrote becomes a
+// titled system turn and only Jan's own words stay user turns. Tool results and thinking stay out of
 // the chat. Tool calls become one line on the turn that follows them, naming only known tools
 // and never their arguments, so a reply reads as one turn with what it ran.
 func liveMessages(messages []view.Message) []uiMessage {
@@ -696,14 +729,21 @@ func liveMessages(messages []view.Message) []uiMessage {
 		id, at := safeID(m.ID), stamp(m.Timestamp)
 		switch m.Role {
 		case "user":
-			out = uiMessage{ID: id, At: at, Role: "user", Markdown: partText(m.Parts)}
+			text := partText(m.Parts)
+			if title, jan, ok := classifyUserTurn(text); !ok {
+				out = uiMessage{ID: id, At: at, Role: "user", Markdown: text}
+			} else if jan != "" {
+				out = uiMessage{ID: id, At: at, Role: "user", Markdown: jan}
+			} else {
+				out = uiMessage{ID: id, At: at, Role: "system", Heading: title, Markdown: text}
+			}
 		case "assistant":
 			for _, part := range m.Parts {
 				if part.Type == "toolCall" {
 					ran = append(ran, part.Name)
 				}
 			}
-			text := partText(m.Parts)
+			text := stripSentinels(partText(m.Parts))
 			if text == "" {
 				continue
 			}

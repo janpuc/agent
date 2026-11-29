@@ -90,6 +90,8 @@
     const retry = sourceAttempt;
     if (!ready) return;
     let active = true;
+    // The desktop layouts show the project conversation beside the pane, so it loads too.
+    if ($live && desktop.includes(view) && !get(rooms)[$focus.main]) void refreshRoom($focus.main).catch(() => {});
     if (view === 'chat' || view === 'parallel') {
       void openConversation(view, conversationId, messageId, () => active && retry === sourceAttempt);
     } else if (view === 'review' && messageId && workbench?.diffs[0]?.id === messageId) {

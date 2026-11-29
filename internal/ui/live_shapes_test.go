@@ -42,7 +42,8 @@ func TestProjectSummary(t *testing.T) {
 		{false, 0, 0, true, "No open tasks"},
 		{false, 0, 0, false, "Agent not running"},
 		{false, 0, 1, true, "1 open task"},
-		{false, 1, 4, true, "1 waiting for you, 4 open tasks"},
+		{false, 1, 4, true, "1 needs you, 4 open tasks"},
+		{false, 2, 0, false, "2 need you"},
 		{true, 2, 3, false, "Archived"},
 	}
 	for _, c := range cases {
@@ -111,5 +112,64 @@ func TestClipTitleAndMarkdown(t *testing.T) {
 	md := "# Title\r\n\r\n- item one\r\n- item two\r\n"
 	if gotMD := clipMarkdown(md, 200); gotMD != "# Title\n\n- item one\n- item two\n" {
 		t.Fatalf("clipMarkdown flattened newlines: %q", gotMD)
+	}
+}
+
+// The openings below are the fixed prefixes the runner and the Pi extensions write, copied from
+// real session lines (ids kept, bodies shortened). Checked once against every user turn in the
+// host's project and task sessions on 2026-11-29: each platform turn matched, no typed turn did.
+func TestClassifyUserTurn(t *testing.T) {
+	cases := []struct{ text, title, jan string }{
+		{"Report 20261129T123339-35ebac from task cockpit-rw, which finished the turn you started and is idle. Its last reply:\n\nDone.", "Report from task cockpit-rw", ""},
+		{"Exit 20261128T101010-aaaaaa from task caption-build, which stopped before it closed and is not running now:\n\nx", "Task caption-build stopped", ""},
+		{"Fold 20261128T205341-caa5ef from one of your tasks.\n\nFold task cockpit-p2 from tasks/cockpit-p2/RESULT.md into notes/PROJECT.md and notes/STATE.md.", "Fold from task cockpit-p2", ""},
+		{"Reply 20261127T141826-0e4d0d from dotfiles to your request 20261127T140916-8fd624.\n\nDone.", "Reply from dotfiles", ""},
+		{"Request 20261119T075703-7a49b9 from jan. Jan accepted it in the inbox prompt.\n\nPlatform phase 2.", "Request from jan", ""},
+		{"Work on task fun-layer. Read BRIEF.md and STATE.md. Follow tasks.md. Use branch task/fun-layer.", "Task brief", ""},
+		{"Message for task fun-layer from the polyglot coordinator, sent with agent task send:\n\nSteer it.", "Message from the polyglot coordinator", ""},
+		{"Message for home, sent with --steer during your turn. Take it into account before your next step:\n\nx", "Message for home", ""},
+		{"Close task sub-allocation now. The task stays open until this step is done.", "Close request", ""},
+		{"Prepare to rotate the kubernetes project conversation. Run the handoff routine now:\n1. Update", "Rotation routine", ""},
+		{"# Handoff prompt for the next dotfiles project agent session\n\nYou are the dotfiles project agent.", "Handoff from the previous session", ""},
+		{"# Handoff, project `home`\n\nYou are the project agent for `home`.", "Handoff from the previous session", ""},
+		{"You are the polyglot project agent, continuing after an automatic rotation.", "Handoff from the previous session", ""},
+		{"You are the project agent for the **kubernetes** project, continuing work after a compaction.", "Handoff from the previous session", ""},
+		{"Mid-run steering from the parent orchestrator:\n\nCheck the keys.", "Orchestrator message", ""},
+		{"Message for task cockpit-rw from Jan via the cockpit:\n\nShip it", "", "Ship it"},
+		{"Message from Jan via the cockpit, sent during your turn. Take it into account before your next step:\n\nStop here", "", "Stop here"},
+	}
+	for _, c := range cases {
+		title, jan, ok := classifyUserTurn(c.text)
+		if !ok || title != c.title || jan != c.jan {
+			t.Errorf("classifyUserTurn(%.40q) = %q, %q, %v, want %q, %q", c.text, title, jan, ok, c.title, c.jan)
+		}
+	}
+	for _, typed := range []string{"yes", "Handoff is done?", "You are right, go ahead", "Report back when it builds", "Message me when done"} {
+		if title, jan, ok := classifyUserTurn(typed); ok {
+			t.Errorf("classifyUserTurn(%q) = %q, %q, platform, want Jan's own turn", typed, title, jan)
+		}
+	}
+	got := liveMessages([]view.Message{
+		{ID: "a", Role: "user", Parts: []view.Part{{Type: "text", Text: cases[0].text}}},
+		{ID: "b", Role: "user", Parts: []view.Part{{Type: "text", Text: cases[15].text}}},
+		{ID: "c", Role: "assistant", Parts: []view.Part{{Type: "text", Text: "Closed.\n\nTASK_CLOSE_READY"}}},
+		{ID: "d", Role: "assistant", Parts: []view.Part{{Type: "text", Text: "ROTATION_READY"}}},
+	})
+	if len(got) != 3 || got[0].Role != "system" || got[0].Heading != "Report from task cockpit-rw" ||
+		got[1].Role != "user" || got[1].Markdown != "Ship it" || got[2].Markdown != "Closed." {
+		t.Fatalf("liveMessages = %+v", got)
+	}
+}
+
+func TestTaskTitleAndLongFirstSentence(t *testing.T) {
+	if got := taskTitle("cockpit-rw", "Goal: make the cockpit read and write."); got != "Make the cockpit read and write." {
+		t.Errorf("taskTitle Goal = %q", got)
+	}
+	if got := taskTitle("parity", "Read plans/rex-chat/PARITY.md and do exactly what it asks"); got != "parity" {
+		t.Errorf("taskTitle Read = %q", got)
+	}
+	long := "Make the Rex cockpit read and write, so Jan can chat with his agents from his phone, and fix what is wrong with it. Then more."
+	if got := clipTitle(long, 100); got != "Make the Rex cockpit read and write, so Jan can chat with his agents from his phone, and fix what is wrong with it." {
+		t.Errorf("clipTitle long first sentence = %q", got)
 	}
 }

@@ -3,6 +3,7 @@
   import { live } from './api';
   import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel } from './state';
   import type { Snapshot, TimelineItem } from './types';
+  import { needsCount } from './attention';
   let { snapshot }: { snapshot: Snapshot } = $props();
   let data = $derived(snapshot.today);
   let reviewed = $state(false);
@@ -40,7 +41,7 @@
         <p class="muted">Catch up on what changed, then see what’s next.</p>
       </div>
       <div class="row">
-        <a class="btn primary" href={href('needs')}>Needs you <span class="count">{snapshot.attention.filter(item => item.kind !== 'ready').length}</span></a>
+        <a class="btn primary" href={href('needs')}>Needs you <span class="count">{needsCount(snapshot.attention)}</span></a>
         {#if $live}
           <a class="btn" href={href('projects')}>Projects</a>
         {:else}
