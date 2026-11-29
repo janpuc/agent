@@ -1,2 +1,2 @@
-*
-!.gitignore
+# The built cockpit bundle is committed so go install of a pinned commit embeds it.
+# Rebuild with mise run cockpit-build and commit the result.
