@@ -15,25 +15,25 @@ import (
 
 // Bounds for session reads.
 const (
-	maxLineBytes  = 1 << 20 // 1 MiB max line
-	maxStreamBytes = 4 << 20 // 4 MiB max gap for SSE catch-up
-	pageChunk     = 64 << 10 // 64 KiB per backwards read
-	pageSlack     = 40      // extra lines to cover non-message entries
-	defaultLimit  = 50
-	maxLimit      = 200
-	resultText    = 140
-	maxDetail     = 4096
+	maxLineBytes   = 1 << 20  // 1 MiB max line
+	maxStreamBytes = 4 << 20  // 4 MiB max gap for SSE catch-up
+	pageChunk      = 64 << 10 // 64 KiB per backwards read
+	pageSlack      = 40       // extra lines to cover non-message entries
+	defaultLimit   = 50
+	maxLimit       = 200
+	resultText     = 140
+	maxDetail      = 4096
 )
 
 // Conversation is the typed allowlist for one chat conversation.
 type Conversation struct {
-	ID            string    `json:"id"`
-	ProjectID     string    `json:"projectId"`
-	Title         string    `json:"title"`
-	Status        string    `json:"status"`
-	Model         string    `json:"model,omitempty"`
-	RotationDue   bool      `json:"rotationDue"`
-	FirstUnreadID string    `json:"firstUnreadId,omitempty"`
+	ID            string `json:"id"`
+	ProjectID     string `json:"projectId"`
+	Title         string `json:"title"`
+	Status        string `json:"status"`
+	Model         string `json:"model,omitempty"`
+	RotationDue   bool   `json:"rotationDue"`
+	FirstUnreadID string `json:"firstUnreadId,omitempty"`
 }
 
 // MessagePage is a bounded page of messages from a conversation.
@@ -608,10 +608,10 @@ func parseMessage(data []byte, offset int64) (Message, bool) {
 // largePlaceholder returns a minimal message for an oversized line.
 func largePlaceholder(data []byte, offset int64) (Message, bool) {
 	var light struct {
-		Type    string `json:"type"`
-		ID      string `json:"id"`
+		Type      string `json:"type"`
+		ID        string `json:"id"`
 		Timestamp string `json:"timestamp"`
-		Message struct {
+		Message   struct {
 			Role string `json:"role"`
 		} `json:"message"`
 	}

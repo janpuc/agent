@@ -353,6 +353,7 @@ func TestOversizeLinePlaceholder(t *testing.T) {
 		t.Errorf("unexpected placeholder: id=%q parts=%+v", msg.ID, msg.Parts)
 	}
 }
+
 // Schedules for Today are read without following a symlink or blocking on a FIFO, and only
 // valid ones whose name matches their file are kept.
 func TestLoadSchedulesRefusesLinksAndFIFOs(t *testing.T) {

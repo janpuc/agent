@@ -24,10 +24,10 @@ type chatWriteRequest struct {
 // ops.Receipt, whether it replayed, and the honest delivery state. Raw typed results and raw
 // error strings are never sent.
 type chatWriteResponse struct {
-	Receipt  ops.Receipt    `json:"receipt"`
-	Replayed bool           `json:"replayed"`
-	Delivery string         `json:"delivery"`
-	Error    *chatWriteErr  `json:"error,omitempty"`
+	Receipt  ops.Receipt   `json:"receipt"`
+	Replayed bool          `json:"replayed"`
+	Delivery string        `json:"delivery"`
+	Error    *chatWriteErr `json:"error,omitempty"`
 }
 
 type chatWriteErr struct {
