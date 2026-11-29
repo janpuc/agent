@@ -151,7 +151,7 @@
               <summary class="meta">{countLabel(project.tasks.filter(t => t.column === 'closed').length, 'closed task')}</summary>
               <div class="stack-xs mt-1">
                 {#each project.tasks.filter(t => t.column === 'closed').slice(0, 10) as task (task.id)}
-                  <a class="meta spread" href={href('chat', task.conversationId)} onclick={dismiss}><span class="truncate">{task.title}</span><span class="mono">{task.id}</span></a>
+                  <a class="meta closed-task" href={href('chat', task.conversationId)} onclick={dismiss}>{#if task.title !== task.id}<span class="truncate" title={task.title}>{task.title}</span>{/if}<span class="mono">{task.id}</span></a>
                 {/each}
               </div>
             </details>

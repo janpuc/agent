@@ -141,6 +141,7 @@
         {@const page = room.page}
         {@const project = snapshot.projects.find(p => p.id === page.projectId)}
         {@const isTask = 'taskId' in page.identity}
+        {@const taskId = 'taskId' in page.identity ? page.identity.taskId : ''}
         <header class="phone-top">
           <div class="spread">
             <a class="btn quiet sm bleed-l" href={href($live && !isTask ? 'projects' : 'needs')}><Icon name="back"/>{$live && !isTask ? 'Projects' : 'Needs you'}</a>
@@ -150,7 +151,8 @@
             </div>
           </div>
           <div class="spread spread-end">
-            <div><p class="eyebrow">{project?.title} / {isTask ? 'Task' : 'Project'}</p><h1 id="chat-title">{page.title}</h1></div>
+            <div class="chat-heading"><p class="eyebrow">{project?.title} / {isTask ? 'Task' : 'Project'}</p><h1 id="chat-title">{isTask && $live ? taskId : page.title}</h1>
+              {#if isTask && $live && page.title !== taskId}<p class="muted body-sm clamp-2" title={page.title}>{page.title}</p>{/if}</div>
             <span class={'status ' + statusClass[page.status]}>{statusLabel[page.status]}</span>
           </div>
         </header>

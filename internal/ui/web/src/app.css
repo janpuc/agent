@@ -832,7 +832,8 @@ button.attention:enabled:hover, a.attention:hover {
   line-height: 1.45;
   min-height: 2.15rem;
   height: 2.15rem;
-  max-height: 7.5rem;
+  max-height: 9.5rem;
+  overflow-y: auto;
   resize: none;
   color: var(--ink);
 }
