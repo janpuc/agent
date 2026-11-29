@@ -6,8 +6,8 @@
 // SHELL to that file list, so a new build installs a new cache and drops the old one. The
 // development server keeps this short list.
 
-const CACHE = 'cockpit-e0ced2a04f73';
-const SHELL = ["/","/apple-touch-icon.png","/assets/Geist-Variable-BNK-hTUD.woff2","/assets/index-CqvceMRt.css","/assets/index-DxYpVJAZ.js","/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2","/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2","/favicon.svg","/icon-192.png","/icon-512.png","/icon.svg","/index.html","/manifest.webmanifest","/maskable-512.png","/theme.js"];
+const CACHE = 'cockpit-c6df068e83b5';
+const SHELL = ["/","/apple-touch-icon.png","/assets/Geist-Variable-BNK-hTUD.woff2","/assets/index-611C8lEx.css","/assets/index-DKH4vw6o.js","/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2","/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2","/favicon.svg","/icon-192.png","/icon-512.png","/icon.svg","/index.html","/manifest.webmanifest","/maskable-512.png","/theme.js"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
