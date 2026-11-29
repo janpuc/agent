@@ -6,8 +6,10 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"time"
 
 	"github.com/janpuc/agent/internal/registry"
+	"github.com/janpuc/agent/internal/schedule"
 )
 
 func TestRealShapeProjectsRunLockAndLifecycle(t *testing.T) {
@@ -173,5 +175,38 @@ func TestRealShapeSessionVisiblePaginationAndModel(t *testing.T) {
 	}
 	if moreOlder || len(older) != 2 {
 		t.Fatalf("expected 2 older visible turns and hasMore=false, got len=%d hasMore=%v", len(older), moreOlder)
+	}
+}
+
+func TestRealShapeSchedulesIncludingEveryNh(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".local/state/agents/schedules")
+	os.MkdirAll(dir, 0o755)
+	for name, content := range map[string]string{
+		"hourly-check.json": `{"name":"hourly-check","project":"atlas","when":"every 6h","text":"poll","added":"2026-11-28T00:00:00Z"}`,
+		"morning.json":      `{"name":"morning","project":"atlas","when":"daily 08:30","text":"brief","added":"2026-11-28T00:00:00Z","lastRun":"2026-11-29T07:30:00Z"}`,
+		"weekly-rev.json":   `{"name":"weekly-rev","project":"atlas","when":"weekly mon 09:00","text":"review","added":"2026-11-28T00:00:00Z"}`,
+	} {
+		os.WriteFile(filepath.Join(dir, name), []byte(content+"\n"), 0o644)
+	}
+	loaded := LoadSchedules(home)
+	if len(loaded) != 3 {
+		t.Fatalf("expected 3 schedules, got %d", len(loaded))
+	}
+	// Sunday 2026-11-29 13:15 Warsaw (CET, +01:00).
+	now := time.Date(2026, 11, 29, 13, 15, 0, 0, schedule.Warsaw)
+	feed := BuildTodayAt(loaded, now)
+	byName := map[string]ScheduleItem{}
+	for _, item := range feed.Upcoming {
+		byName[item.Name] = item
+	}
+	if got := byName["hourly-check"].NextRun; got != "2026-11-29T18:00:00+01:00" {
+		t.Fatalf("every 6h nextRun = %q, want 2026-11-29T18:00:00+01:00", got)
+	}
+	if got := byName["morning"].NextRun; got != "2026-11-30T08:30:00+01:00" {
+		t.Fatalf("daily 08:30 nextRun = %q, want 2026-11-30T08:30:00+01:00", got)
+	}
+	if got := byName["weekly-rev"].NextRun; got != "2026-11-30T09:00:00+01:00" {
+		t.Fatalf("weekly mon 09:00 nextRun = %q, want 2026-11-30T09:00:00+01:00", got)
 	}
 }

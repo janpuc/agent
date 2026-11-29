@@ -3,6 +3,7 @@ package view
 import (
 	"encoding/json"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -75,10 +76,13 @@ func LoadSchedules(home string) []schedule.Schedule {
 	return schedules
 }
 
-// BuildToday reads all schedules and returns a Today feed with upcoming items.
-// Completed runs are not tracked yet; deferred until the schedule runner exposes them.
+// BuildToday reads all schedules and returns a Today feed with upcoming items at time.Now().
 func BuildToday(schedules []schedule.Schedule) TodayFeed {
-	now := time.Now()
+	return BuildTodayAt(schedules, time.Now())
+}
+
+// BuildTodayAt builds a Today feed relative to now (in Europe/Warsaw).
+func BuildTodayAt(schedules []schedule.Schedule, now time.Time) TodayFeed {
 	warsaw := now.In(schedule.Warsaw)
 	feed := TodayFeed{
 		Now:  warsaw.Format(time.RFC3339),
@@ -124,7 +128,8 @@ func scheduleStatus(sched schedule.Schedule, now time.Time) string {
 	return "due"
 }
 
-// nextRun estimates the next run time for a schedule. Returns zero when unparseable.
+// nextRun computes the next scheduled run time after now in Europe/Warsaw.
+// Supports daily HH:MM, weekly <day> HH:MM, and every Nh (1..24), matching schedule.ValidWhen.
 func nextRun(sched schedule.Schedule, now time.Time) time.Time {
 	warsaw := schedule.Warsaw
 	local := now.In(warsaw)
@@ -140,7 +145,7 @@ func nextRun(sched schedule.Schedule, now time.Time) time.Time {
 		}
 		next := time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, warsaw)
 		if !next.After(local) {
-			next = next.Add(24 * time.Hour)
+			next = time.Date(local.Year(), local.Month(), local.Day()+1, h, m, 0, 0, warsaw)
 		}
 		return next
 	case "weekly":
@@ -155,14 +160,30 @@ func nextRun(sched schedule.Schedule, now time.Time) time.Time {
 		if day < 0 {
 			return time.Time{}
 		}
-		next := time.Date(local.Year(), local.Month(), local.Day(), h, m, 0, 0, warsaw)
-		for next.Weekday() != day || !next.After(local) {
-			next = next.Add(24 * time.Hour)
-			if next.Weekday() == day && next.After(local) {
-				break
+		for offset := 0; offset <= 7; offset++ {
+			candidate := time.Date(local.Year(), local.Month(), local.Day()+offset, h, m, 0, 0, warsaw)
+			if candidate.Weekday() == day && candidate.After(local) {
+				return candidate
 			}
 		}
-		return next
+		return time.Time{}
+	case "every":
+		if len(fields) != 2 || !strings.HasSuffix(fields[1], "h") {
+			return time.Time{}
+		}
+		hours, err := strconv.Atoi(strings.TrimSuffix(fields[1], "h"))
+		if err != nil || hours < 1 || hours > 24 {
+			return time.Time{}
+		}
+		for offset := 0; offset <= 1; offset++ {
+			for hour := 0; hour < 24; hour += hours {
+				candidate := time.Date(local.Year(), local.Month(), local.Day()+offset, hour, 0, 0, 0, warsaw)
+				if candidate.After(local) {
+					return candidate
+				}
+			}
+		}
+		return time.Time{}
 	}
 	return time.Time{}
 }

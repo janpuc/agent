@@ -440,7 +440,7 @@ func (h *liveHandler) pendingApproval(project, task string) string {
 // run in the last day is completed. Changes stay empty until the runner reports them.
 func (h *liveHandler) liveToday(now time.Time, project string) (upcoming, completed []uiTimelineItem) {
 	upcoming, completed = []uiTimelineItem{}, []uiTimelineItem{}
-	feed := view.BuildToday(view.LoadSchedules(h.home))
+	feed := view.BuildTodayAt(view.LoadSchedules(h.home), now)
 	for _, item := range feed.Upcoming {
 		if project != "" && item.Project != project {
 			continue
