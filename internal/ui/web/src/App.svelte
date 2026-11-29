@@ -3,7 +3,7 @@
   import { get } from 'svelte/store';
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, toggleTheme } from './state';
+  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, toggleTheme, wide } from './state';
   import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -45,7 +45,7 @@
     if (!data || data.mode !== 'live') return undefined;
     const { view, conversationId } = $route;
     const named = conversationId?.split('__')[0];
-    const hasNamed = ['chat', 'review', 'board', 'focus'].includes(view) && data.projects.some(p => p.id === named);
+    const hasNamed = ['chat', 'review', 'parallel', 'board', 'focus'].includes(view) && data.projects.some(p => p.id === named);
     const project = hasNamed ? named! : data.attention[0]?.projectId ?? data.projects[0]?.id;
     if (!project) return undefined;
     const waiting = data.attention.find(item => item.projectId === project && item.conversationId !== project);
@@ -69,7 +69,7 @@
     target?.scrollIntoView({ block: 'center' });
   }
 
-  async function openConversation(view: 'chat' | 'parallel', id: string, messageId: string | undefined, active: () => boolean) {
+  async function openConversation(view: View, id: string, messageId: string | undefined, active: () => boolean) {
     source = !messageId && get(rooms)[id] ? 'ready' : 'loading';
     try {
       if (!get(rooms)[id]) await refreshRoom(id);
@@ -78,7 +78,7 @@
       await ensureAnchor(id, messageId);
       await tick();
       if (!active()) return;
-      const target = document.getElementById((view === 'chat' ? 'phone-' : 'side-') + messageId);
+      const target = document.getElementById((view === 'chat' ? 'phone-' : view === 'parallel' ? 'side-' : 'work-') + messageId);
       source = target ? 'ready' : 'missing-turn';
       focusTurn(target);
     } catch {
@@ -95,6 +95,8 @@
     if ($live && desktop.includes(view) && !get(rooms)[$focus.main]) void refreshRoom($focus.main).catch(() => {});
     if (view === 'chat' || view === 'parallel') {
       void openConversation(view, conversationId, messageId, () => active && retry === sourceAttempt);
+    } else if ($live && (view === 'board' || view === 'focus') && messageId) {
+      void openConversation(view, $focus.main, messageId, () => active && retry === sourceAttempt);
     } else if (view === 'review' && messageId && workbench?.diffs[0]?.id === messageId) {
       void tick().then(() => { if (active) focusTurn(document.getElementById('diff-title')); });
     }
@@ -103,12 +105,17 @@
   const desktop = ['review', 'parallel', 'board', 'focus'];
   // Live mode serves only the screens with live data. The landing page, the terminal snapshot and
   // unknown routes go to Needs you, and the fixture diff pane gives way to the board.
+  // From 1050 px a chat opens in the Work layout: a project beside its board, a task beside its
+  // project. Narrower, the Work routes fall back to the phone chat, so a link works on both.
   const liveViews: readonly View[] = ['needs', 'today', 'projects', 'chat', 'parallel', 'board', 'focus'];
   $effect(() => {
     if (!$live) return;
     const { view, conversationId, messageId, unknown } = $route;
-    if (view === 'review' && !unknown) location.replace(href('board', conversationId, messageId));
-    else if (unknown || !liveViews.includes(view)) location.replace(href('needs'));
+    const task = conversationId?.includes('__');
+    if (unknown || !liveViews.includes(view) && view !== 'review') location.replace(href('needs'));
+    else if ($wide && view === 'chat' && conversationId) location.replace(href(task ? 'parallel' : 'board', conversationId, messageId));
+    else if ($wide && view === 'review') location.replace(href('board', conversationId, messageId));
+    else if (!$wide && desktop.includes(view)) location.replace(conversationId ? href('chat', conversationId, messageId) : href('projects'));
   });
   const nav = [
     {id:'needs',label:'Phone',views:['needs','projects','chat']},

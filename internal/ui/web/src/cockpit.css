@@ -53,7 +53,6 @@
   :is(.btn, .btn.sm, .btn.xs, .tool-btn, .navitem, .rail .navitem, .segmented .seg-btn,
       dialog .close, .tool-card > summary, .quiet-details summary, .diff-card > summary) { min-height: 44px; }
   .tool-btn, dialog .close { min-width: 44px; }
-  .band .theme-toggle { min-width: 44px; min-height: 44px; }
   .band :is(a, button):focus-visible { outline-offset: -2px; }
   .band { min-height: 44px; height: auto; flex-wrap: wrap; }
   .band nav a { display: inline-flex; align-items: center; min-height: 44px; }
@@ -71,6 +70,18 @@
   .narrow-only { display: inline-flex; }
   .timeline button.link { min-height: 44px; }
 }
+
+/* The theme toggle is a 44 px target at every width. The visible chip stays 30 px inside it. */
+.band .theme-toggle {
+  min-width: 44px; width: 44px; min-height: 44px; height: 44px; margin-inline-end: -7px;
+  position: relative; isolation: isolate; border: 0; background: transparent; box-shadow: none;
+}
+.band .theme-toggle::before {
+  content: ''; position: absolute; inset: 7px; z-index: -1;
+  border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--bg-surface);
+}
+.band .theme-toggle:hover { background: transparent; }
+.band .theme-toggle:hover::before { border-color: var(--line-strong); background: var(--bg-hover); }
 
 @media (max-width: 500px) {
   .band {
@@ -96,14 +107,8 @@
     content: ''; position: absolute; inset: 7px 2px; z-index: -1;
     border-radius: var(--r-xs); background: var(--bg-subtle);
   }
-  .band .theme-toggle {
-    grid-column: 3;
-    position: relative; isolation: isolate; border: 0; background: transparent; box-shadow: none;
-  }
-  .band .theme-toggle::before {
-    content: ''; position: absolute; inset: 7px; z-index: -1;
-    border: 1px solid var(--line-strong); border-radius: var(--r-xs); background: var(--bg-elevated);
-  }
+  .band .theme-toggle { grid-column: 3; margin-inline-end: 0; }
+  .band .theme-toggle::before { border-color: var(--line-strong); background: var(--bg-elevated); }
   .phone-dialog { max-width: none; }
   .attention .truncate { white-space: normal; }
   .composer-tools { gap: 0; }

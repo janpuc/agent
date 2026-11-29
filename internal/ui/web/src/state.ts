@@ -1,4 +1,4 @@
-import { get, writable } from 'svelte/store';
+import { get, readable, writable } from 'svelte/store';
 import { focus, live } from './api';
 import type { Attention, Message, Status } from './types';
 
@@ -25,6 +25,13 @@ export function go(view: View, conversationId?: string, messageId?: string) {
   location.hash = href(view, conversationId, messageId);
 }
 export const returnAttention = writable<string>();
+// wide is true from 1050 px, where live chat opens in the Work layout instead of the phone frame.
+const wideQuery = matchMedia('(min-width: 1050px)');
+export const wide = readable(wideQuery.matches, set => {
+  const update = () => set(wideQuery.matches);
+  wideQuery.addEventListener('change', update);
+  return () => wideQuery.removeEventListener('change', update);
+});
 export const drafts = writable<Record<string, string>>({});
 export const focusPhoneDraft = writable<string | undefined>();
 export const previewReceipts = writable<Record<string, boolean>>({});

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { focus, live, rooms } from './api';
+  import { tick } from 'svelte';
+  import { focus, live, refreshRoom, rooms } from './api';
   import Composer from './Composer.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
   import type { ConversationSource } from './api';
@@ -26,7 +27,38 @@
   // Live mode has no diff source, so its context pane offers the task chat and the board.
   let shownPanes = $derived($live ? panes.filter(pane => pane.id !== 'review') : panes);
   let exitFocus = $derived<'board' | 'review' | 'parallel'>($live && reviewPreset === 'review' ? 'board' : reviewPreset);
+  let asideTaskId = $derived(aside && 'taskId' in aside.page.identity ? aside.page.identity.taskId : '');
+  let asideItems = $derived(aside?.items.filter(m => !m.surface && !m.relatedTaskId && ($live || m.role !== 'system')) ?? []);
+
+  // Live panes open on the newest turn, keep their place when earlier turns load above, and load
+  // earlier turns on request like the phone chat.
+  let mainScroller = $state<HTMLDivElement>();
+  let asideScroller = $state<HTMLDivElement>();
+  let earlier = $state<Record<string, 'loading' | 'failed'>>({});
+  async function loadEarlier(roomId: string, scroller: HTMLDivElement | undefined) {
+    if (!scroller || !$rooms[roomId]?.before || earlier[roomId] === 'loading') return;
+    earlier[roomId] = 'loading';
+    const oldHeight = scroller.scrollHeight;
+    try {
+      await refreshRoom(roomId, 'before');
+      await tick();
+      scroller.scrollTop += scroller.scrollHeight - oldHeight;
+      delete earlier[roomId];
+    } catch { earlier[roomId] = 'failed'; }
+  }
+  let landed: Record<string, string> = {};
+  function toNewest(pane: string, roomId: string, scroller: HTMLDivElement | undefined, last: string | undefined) {
+    if (!$live || route.messageId || !scroller || !last || landed[pane] === roomId + ':' + last) return;
+    landed[pane] = roomId + ':' + last;
+    void tick().then(() => { scroller.scrollTop = scroller.scrollHeight; });
+  }
+  $effect(() => { if (!route.view.startsWith('review')) toNewest('main', projectId, mainScroller, main?.items.at(-1)?.id); });
+  $effect(() => { if (route.view === 'parallel') toNewest('aside', taskId, asideScroller, aside?.items.at(-1)?.id); });
 </script>
+
+{#snippet more(roomId: string, scroller: HTMLDivElement | undefined)}
+  <button class="btn quiet sm xs bleed-l" type="button" onclick={() => loadEarlier(roomId, scroller)} disabled={earlier[roomId] === 'loading'}>{earlier[roomId] === 'loading' ? 'Loading earlier messages' : earlier[roomId] === 'failed' ? 'Retry earlier messages' : 'Load earlier'}</button>
+{/snippet}
 
 <main class="work-stage" hidden={!['review','parallel','board','focus'].includes(route.view)}>
   <div class="work" class:focus={route.view === 'focus'}>
@@ -85,9 +117,9 @@
           </a>
         </div>
       </header>
-      <div class="pane-scroll turns" aria-label="Project conversation">
+      <div class="pane-scroll turns" aria-label="Project conversation" bind:this={mainScroller}>
         <div class="spread">
-          <span class="meta">{snapshot.timeZone}</span>
+          {#if $live && main?.before}{@render more(projectId, mainScroller)}{:else if !$live}<span class="meta">{snapshot.timeZone}</span>{:else}<span></span>{/if}
           {#if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
         </div>
         {#each main?.items ?? [] as message (message.id)}
@@ -110,14 +142,20 @@
         {#if diff}<Diff {diff}/>{:else}<h2 id="diff-title">Diff</h2><p class="meta">No diff is available for this turn.</p>{/if}
       </section>
       <section class="context-body chat-side" hidden={route.view !== 'parallel'} aria-labelledby="side-title">
-        <div class="pane-scroll turns" aria-label="Task conversation">
+        <div class="pane-scroll turns" aria-label="Task conversation" bind:this={asideScroller}>
           {#if aside}
             <div class="spread">
-              <div><p class="eyebrow">Task conversation</p><h2 id="side-title">{aside.page.title}</h2></div>
+              {#if $live && asideTaskId}
+                <div class="chat-heading"><p class="eyebrow">Task conversation</p><h2 id="side-title">{asideTaskId}</h2>
+                  {#if aside.page.title !== asideTaskId}<p class="muted body-sm clamp-2" title={aside.page.title}>{aside.page.title}</p>{/if}</div>
+              {:else}
+                <div><p class="eyebrow">Task conversation</p><h2 id="side-title">{aside.page.title}</h2></div>
+              {/if}
               <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
             </div>
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
-            {#each aside.items.filter(m => !m.surface && m.role !== 'system' && !m.relatedTaskId) as message (message.id)}
+            {#if $live && aside.before}<div>{@render more(taskId, asideScroller)}</div>{/if}
+            {#each asideItems as message (message.id)}
               <Message {message} surface="side" conversationId={taskId}/>
             {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
           {:else}
