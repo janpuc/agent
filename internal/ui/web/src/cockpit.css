@@ -184,7 +184,8 @@ dialog::after {
   border: 0; border-radius: 0; box-shadow: none;
   height: calc(100dvh - 44px - var(--notice-h, 0px)); min-height: 400px;
 }
-.device-stage:not(.framed) :is(.phone-top, .phone-nav, .composer) { padding-inline: max(16px, calc((100% - 720px) / 2)); }
+.device-stage:not(.framed) :is(.phone-top, .phone-nav, .composer, .phone-scroll) { padding-inline: max(16px, calc((100% - 720px) / 2)); }
+.device-stage:not(.framed) .decision-note { margin-inline: max(16px, calc((100% - 720px) / 2)); }
 .phone-column { max-width: 720px; margin-inline: auto; }
 :is(.phone-column, .page-body) > .attention + .attention { margin-top: 10px; }
 .phone-screen:has(> .decision-note) { grid-template-rows: auto minmax(0, 1fr) auto auto; }

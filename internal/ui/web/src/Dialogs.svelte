@@ -111,7 +111,7 @@
       aria-controls="palette-matches" oninput={e => { query = e.currentTarget.value; choice = undefined; }} onkeydown={navigatePalette}/>
   </label>
   <div class="spread">
-    <p class="meta">Scope: {projectTitle}</p>
+    {#if $live}<span></span>{:else}<p class="meta">Scope: {projectTitle}</p>{/if}
     <p class="palette-keys meta">
       <span><kbd aria-label="Up arrow">↑</kbd> <kbd aria-label="Down arrow">↓</kbd> Move</span>
       <span><kbd aria-label="Return">↵</kbd> Open</span>
