@@ -454,8 +454,10 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 	var messages []view.Message
 	var oldest, next int64
 	var hasMore bool
+	var model string
 	reader, err := view.NewChatReader(h.vh.Home, cwd, projectName, task)
 	if err == nil {
+		model = reader.LatestModel()
 		limit := defaultPageLimit
 		if lv := r.URL.Query().Get("limit"); lv != "" {
 			if n, err := strconv.Atoi(lv); err == nil && n > 0 && n <= maxPageLimit {
@@ -470,10 +472,10 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 			var reset bool
 			messages, next, reset, err = reader.ReadNew(after)
 			if err == nil && reset {
-				messages, oldest, next, hasMore, err = reader.ReadPage(0, limit)
+				messages, oldest, next, hasMore, err = reader.ReadVisiblePage(0, limit)
 			}
 		default:
-			messages, oldest, next, hasMore, err = reader.ReadPage(max(before, 0), limit)
+			messages, oldest, next, hasMore, err = reader.ReadVisiblePage(max(before, 0), limit)
 		}
 		if err != nil {
 			writeError(w, r, http.StatusInternalServerError, "internal", "")
@@ -490,6 +492,9 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 		"revision":    fmt.Sprintf("live:%d", next),
 		"messages":    liveMessages(messages),
 		"eventCursor": fmt.Sprintf("live:%d", h.now().Unix()),
+	}
+	if model != "" {
+		page["model"] = retained(model, 80)
 	}
 	if receipts := liveReceipts(h.vh.Root, projectName, task); len(receipts) > 0 {
 		page["receipts"] = receipts

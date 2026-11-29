@@ -101,6 +101,192 @@ func NewChatReader(home, cwd, project, task string) (*ChatReader, error) {
 	return &ChatReader{Path: file}, nil
 }
 
+// isVisibleTurn reports whether m renders as a chat turn in the cockpit (user, compaction,
+// or assistant with non-empty text). Tool results and tool-call-only assistant entries are not
+// standalone turns.
+func isVisibleTurn(m Message) bool {
+	switch m.Role {
+	case "user", "compaction":
+		for _, p := range m.Parts {
+			if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+				return true
+			}
+		}
+		return false
+	case "assistant":
+		for _, p := range m.Parts {
+			if p.Type == "text" && strings.TrimSpace(p.Text) != "" {
+				return true
+			}
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+func hasToolCall(m Message) bool {
+	if m.Role != "assistant" {
+		return false
+	}
+	for _, p := range m.Parts {
+		if p.Type == "toolCall" {
+			return true
+		}
+	}
+	return false
+}
+
+// ReadVisiblePage returns up to limit visible chat turns ending at before (byte offset),
+// oldest first, while keeping preceding toolCall-only assistant entries so tool summaries stay
+// attached to their reply. This avoids empty pages when a session has many tool calls.
+func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64, int64, bool, error) {
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+	if limit > maxLimit {
+		limit = maxLimit
+	}
+	messages := []Message{}
+	cursor := before
+	end := before
+	nextOffset := int64(0)
+	visible := 0
+	// collectingTools stays true once we hit limit on an assistant text entry, so we absorb
+	// immediately preceding toolCall entries that belong to that same turn.
+	collectingTools := false
+	batch := max(limit*4, pageSlack*2)
+	for visible < limit || collectingTools {
+		lines, readEnd, err := tailLines(r.Path, end, batch)
+		if err != nil {
+			return nil, 0, 0, false, err
+		}
+		if nextOffset == 0 && len(lines) > 0 {
+			nextOffset = lines[len(lines)-1].end
+		} else if nextOffset == 0 {
+			nextOffset = readEnd
+		}
+		if len(lines) == 0 {
+			break
+		}
+		done := false
+		for i := len(lines) - 1; i >= 0; i-- {
+			msg, ok := parseMessage(lines[i].data, lines[i].offset)
+			if !ok {
+				continue
+			}
+			vis := isVisibleTurn(msg)
+			if collectingTools {
+				if vis {
+					done = true
+					break
+				}
+				if hasToolCall(msg) {
+					messages = append(messages, msg)
+					cursor = lines[i].offset
+				}
+				continue
+			}
+			if vis {
+				messages = append(messages, msg)
+				cursor = lines[i].offset
+				visible++
+				if visible >= limit {
+					if msg.Role == "assistant" {
+						collectingTools = true
+					} else {
+						done = true
+						break
+					}
+				}
+			} else if hasToolCall(msg) {
+				messages = append(messages, msg)
+				cursor = lines[i].offset
+			}
+		}
+		if done {
+			break
+		}
+		end = lines[0].offset
+		if end <= 0 {
+			break
+		}
+	}
+	hasMore := false
+	if cursor > 0 && visible >= limit {
+		hasMore, _ = olderVisibleMessage(r.Path, cursor)
+	}
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
+	}
+	return messages, cursor, nextOffset, hasMore, nil
+}
+
+func olderVisibleMessage(path string, offset int64) (bool, error) {
+	end := offset
+	for end > 0 {
+		lines, _, err := tailLines(path, end, pageSlack*2)
+		if err != nil {
+			return false, err
+		}
+		if len(lines) == 0 {
+			return false, nil
+		}
+		for i := len(lines) - 1; i >= 0; i-- {
+			if msg, ok := parseMessage(lines[i].data, lines[i].offset); ok && isVisibleTurn(msg) {
+				return true, nil
+			}
+		}
+		end = lines[0].offset
+	}
+	return false, nil
+}
+
+// LatestModel scans recent session lines (then the file head) for the most recent model_change
+// entry. Returns "" when none is found.
+func (r *ChatReader) LatestModel() string {
+	lines, _, err := tailLines(r.Path, 0, 200)
+	if err == nil {
+		for i := len(lines) - 1; i >= 0; i-- {
+			if model := parseModelChange(lines[i].data); model != "" {
+				return model
+			}
+		}
+	}
+	file, _, err := openRegularHandle(r.Path)
+	if err != nil {
+		return ""
+	}
+	defer file.Close()
+	head := make([]byte, 32<<10)
+	n, _ := file.Read(head)
+	model := ""
+	for _, raw := range bytes.Split(head[:n], []byte{'\n'}) {
+		if m := parseModelChange(raw); m != "" {
+			model = m
+		}
+	}
+	return model
+}
+
+func parseModelChange(data []byte) string {
+	if !bytes.Contains(data, []byte(`"model_change"`)) {
+		return ""
+	}
+	var entry struct {
+		Type     string `json:"type"`
+		Provider string `json:"provider"`
+		ModelID  string `json:"modelId"`
+	}
+	if json.Unmarshal(bytes.TrimSpace(data), &entry) != nil || entry.Type != "model_change" || entry.ModelID == "" {
+		return ""
+	}
+	if entry.Provider != "" {
+		return entry.Provider + "/" + entry.ModelID
+	}
+	return entry.ModelID
+}
+
 // ReadPage returns up to limit messages ending at before (byte offset), oldest first.
 // Returns the cursor of the oldest message, the byte offset after the newest line read,
 // and whether an older message exists.

@@ -108,3 +108,70 @@ func TestRealShapeTaskBriefMetaNotesAndRequests(t *testing.T) {
 		t.Fatalf("request text leaked secret: %q", reqs[1].Text)
 	}
 }
+
+func TestRealShapeSessionVisiblePaginationAndModel(t *testing.T) {
+	home := t.TempDir()
+	cwd := filepath.Join(home, "Development", "atlas")
+	os.MkdirAll(filepath.Join(cwd, ".agent"), 0o755)
+	os.WriteFile(filepath.Join(cwd, ".agent/generation"), []byte("2\n"), 0o644)
+
+	// Real Pi session shape: session header, model_change, custom/custom_message entries,
+	// many toolCall/toolResult pairs, thinking parts, and a busy mid-tool-call tail.
+	lines := []string{
+		`{"type":"session","id":"atlas-2","timestamp":"2026-11-29T09:00:00Z","cwd":"` + cwd + `"}`,
+		`{"type":"model_change","provider":"claude-bridge","modelId":"claude-sonnet-5-5","timestamp":"2026-11-29T09:00:01Z"}`,
+		`{"type":"custom","customType":"memini-state","timestamp":"2026-11-29T09:00:02Z"}`,
+		`{"type":"message","id":"u1","timestamp":"2026-11-29T09:01:00Z","message":{"role":"user","content":[{"type":"text","text":"First turn"}]}}`,
+		`{"type":"message","id":"a1","timestamp":"2026-11-29T09:01:05Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"hmmm"},{"type":"text","text":"First reply"}]}}`,
+		`{"type":"message","id":"u2","timestamp":"2026-11-29T09:02:00Z","message":{"role":"user","content":[{"type":"text","text":"Run checks"}]}}`,
+		`{"type":"message","id":"t1","timestamp":"2026-11-29T09:02:01Z","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"thinking","thinking":"run"},{"type":"toolCall","id":"c1","name":"bash","arguments":{"command":"secret"}}]}}`,
+		`{"type":"message","id":"r1","timestamp":"2026-11-29T09:02:02Z","message":{"role":"toolResult","toolCallId":"c1","toolName":"bash","content":[{"type":"text","text":"out"}]}}`,
+		`{"type":"message","id":"t2","timestamp":"2026-11-29T09:02:03Z","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"c2","name":"read","arguments":{"path":"a"}}]}}`,
+		`{"type":"message","id":"r2","timestamp":"2026-11-29T09:02:04Z","message":{"role":"toolResult","toolCallId":"c2","toolName":"read","content":[{"type":"text","text":"out2"}]}}`,
+		`{"type":"message","id":"a2","timestamp":"2026-11-29T09:02:10Z","message":{"role":"assistant","stopReason":"stop","content":[{"type":"text","text":"Checks passed."}]}}`,
+		// Trailing in-flight tool calls with no final text yet.
+		`{"type":"message","id":"t3","timestamp":"2026-11-29T09:03:00Z","message":{"role":"assistant","stopReason":"toolUse","content":[{"type":"toolCall","id":"c3","name":"bash","arguments":{"command":"ls"}}]}}`,
+		`{"type":"message","id":"r3","timestamp":"2026-11-29T09:03:01Z","message":{"role":"toolResult","toolCallId":"c3","toolName":"bash","content":[{"type":"text","text":"ok"}]}}`,
+	}
+	sdir := filepath.Join(home, ".pi/agent/sessions", "--"+strings.ReplaceAll(strings.TrimLeft(cwd, "/"), "/", "-")+"--")
+	os.MkdirAll(sdir, 0o755)
+	os.WriteFile(filepath.Join(sdir, "2026-11-29T09-00-00Z_atlas-2.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+
+	reader, err := NewChatReader(home, cwd, "atlas", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reader.LatestModel(); got != "claude-bridge/claude-sonnet-5-5" {
+		t.Fatalf("LatestModel = %q, want claude-bridge/claude-sonnet-5-5", got)
+	}
+	// Requesting limit=2 visible turns must return u2 and a2 (plus its toolCalls t1, t2) and hasMore=true,
+	// rather than returning 0 visible turns due to trailing toolCall/toolResult lines.
+	msgs, oldest, _, hasMore, err := reader.ReadVisiblePage(0, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !hasMore {
+		t.Fatal("expected hasMore=true for u1/a1")
+	}
+	vis := 0
+	sawTool := false
+	for _, m := range msgs {
+		if isVisibleTurn(m) {
+			vis++
+		}
+		if hasToolCall(m) {
+			sawTool = true
+		}
+	}
+	if vis != 2 || !sawTool {
+		t.Fatalf("expected 2 visible turns plus toolCalls, got vis=%d sawTool=%v msgs=%+v", vis, sawTool, msgs)
+	}
+	// Loading earlier before oldest gets u1 and a1 with hasMore=false.
+	older, _, _, moreOlder, err := reader.ReadVisiblePage(oldest, 6)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moreOlder || len(older) != 2 {
+		t.Fatalf("expected 2 older visible turns and hasMore=false, got len=%d hasMore=%v", len(older), moreOlder)
+	}
+}
