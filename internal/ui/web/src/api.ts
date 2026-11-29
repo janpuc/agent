@@ -11,10 +11,11 @@ export const sentByRoom = writable<Record<string, SentItem[]>>({});
 export const health = writable<'loading' | 'ready' | 'stale' | 'unavailable'>('loading');
 
 // The project, its own conversation and the task conversation the screens open by default.
-// Fixtures pin the synthetic workbench, live mode follows the snapshot and the route.
+// Fixtures pin the synthetic workbench, live mode follows the snapshot and the route. Focus starts
+// empty so nothing from the fixtures shows before either source answers.
 export type Focus = { project: string; main: string; task: string };
 export const fixtureFocus: Focus = { project: 'workbench', main: 'wb-main', task: 'wb-t12' };
-export const focus = writable<Focus>(fixtureFocus);
+export const focus = writable<Focus>({ project: '', main: '', task: '' });
 export const live = derived(snapshot, value => value?.mode === 'live');
 
 const ULID_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';

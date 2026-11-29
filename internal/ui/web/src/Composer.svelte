@@ -5,7 +5,7 @@
     id: string; title: string; mode: 'phone' | 'work' | 'side' | 'terminal'; session?: string; queued?: number;
     task?: boolean; projectSheet?: boolean; working?: boolean;
   } = $props();
-  const hints = { phone: 'Add a follow-up', work: 'Ask Workbench about the review', side: 'Leave a note for this task', terminal: 'Ask about the snapshot' };
+  const hints = { phone: 'Add a follow-up', work: 'Message the project', side: 'Leave a note for this task', terminal: 'Ask about this session' };
   let receiptKey = $derived('compose-' + id);
   let targetLabel = $derived(id.includes('__') ? id.slice(id.lastIndexOf('__') + 2) : title);
   let scope = $derived(mode === 'terminal' ? 'Session ' + session : queued ? `${queued}\u00a0queued` : mode === 'side' || (mode === 'phone' && task) ? 'Task draft' : 'Project draft');

@@ -1,5 +1,5 @@
 import { get, writable } from 'svelte/store';
-import { focus } from './api';
+import { focus, live } from './api';
 import type { Attention, Message, Status } from './types';
 
 export const views = ['home', 'needs', 'projects', 'chat', 'review', 'parallel', 'board', 'focus', 'today', 'terminal'] as const;
@@ -61,7 +61,8 @@ export function jumpToPhoneDraft(conversationId: string) {
 }
 export function openSource(source: Attention) {
   dismiss();
-  if (source.kind === 'blocker') {
+  // The blocker dialog is a fixture preview. A live blocker opens its source turn like the rest.
+  if (source.kind === 'blocker' && !get(live)) {
     openDialog('blocker');
   } else {
     returnAttention.set(source.id);

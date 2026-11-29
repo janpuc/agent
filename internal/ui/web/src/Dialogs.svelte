@@ -18,9 +18,10 @@
     if (!searchInit) {
       searchInit = true;
       search = $live ? '' : 'snapshot';
+      mention = $live ? '' : 'snap';
     }
   });
-  let mention = $state('snap');
+  let mention = $state('');
   let choice = $state<number>();
   let copyStatus = $state('');
   let task = $derived($rooms[$focus.task]);
@@ -28,7 +29,7 @@
   let activeTarget = $derived($route.conversationId ?? $focus.task);
   let excerpt = $derived($messageActions?.message);
   $effect(() => { if ($messageActions) copyStatus = ''; });
-  let projectTitle = $derived(project?.project.title ?? $focus.project ?? 'Workspace');
+  let projectTitle = $derived(project?.project.title ?? ($focus.project || ($live ? 'All projects' : 'Workspace')));
   let usage = $derived(project?.usage);
   let receipts = $derived($rooms[activeTarget]?.page.receipts ?? []);
   let initialModel = $derived($rooms[$focus.main]?.page.model);
@@ -212,6 +213,8 @@
   {#if copyStatus}<p class="receipt mt-2" role="status">{copyStatus}</p>{/if}
 </Dialog>
 
+<!-- The dialogs below are fixture previews of later phases. Live mode has none of them. -->
+{#if !$live}
 <Dialog id="reply" title="Reply with context" phone>
   <p class="meta mb-2">To: Terminal preview / turn 12</p>
   <label>Your answer<textarea placeholder="Explain what should ship first" bind:value={replyDraft}></textarea></label>
@@ -240,7 +243,6 @@
   {#if captureShown}<p class="receipt mt-2" role="status">Fixture draft only. No task created.</p>{/if}
 </Dialog>
 
-{#if !$live}
 <Dialog id="pair" title="Pair this device" phone>
   <p class="muted body-sm mb-3">A later phase connects to your private workspace with a single-use code that expires in ten minutes. No pairing is available in this preview.</p>
   <label>Pairing code<input type="text" disabled placeholder="Not available in fixture mode"></label>
@@ -251,7 +253,6 @@
   </div>
   {#if devicePreview}<p class="receipt mt-2" role="status">{devicePreview === 'offline' ? 'Fixture offline. Last observed ' + timeLabel(snapshot.observedAt) + '. Reading is available. Sending is off.' : 'Fixture code expired. Request a new code from the CLI in a later phase.'}</p>{/if}
 </Dialog>
-{/if}
 
 <Dialog id="notifications" title="Notifications">
   <p class="meta">{snapshot.notifications.length}&nbsp;unread. Snoozing does not clear Needs you.</p>
@@ -273,6 +274,7 @@
     {:else}<li><p class="meta">No unread notifications.</p></li>{/each}
   </ul>
 </Dialog>
+{/if}
 
 <Dialog id="health" title="Usage &amp; session health" phone>
   {#if usage}
@@ -310,11 +312,13 @@
   </ul>
 </Dialog>
 
+{#if !$live}
 <Dialog id="lease" title="Terminal control preview">
   <p class="meta mb-3">Session {project?.terminal?.sessionId}</p>
   <div class="card"><h3>Viewing is not controlling</h3><p class="body-sm muted">In a later phase, a separate grant would allow input to this session for a short time. The chat composer would pause while that grant is active.</p></div>
   <p class="meta rule mt-3">This preview does not connect to Rex or accept terminal input.</p>
 </Dialog>
+{/if}
 
 <Dialog id="receipts" title={$live ? 'Delivery receipts' : 'Fixture delivery receipts'} phone>
   {#if !$live}<p class="meta">Synthetic delivery history. This preview cannot send anything.</p>{/if}

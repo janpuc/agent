@@ -124,7 +124,7 @@
               </div>
             </article>
           {:else}
-            <button class="attention" class:blocker={project.status === 'blocked'} type="button" onclick={() => project.status === 'blocked' ? openDialog('blocker') : go('chat', project.conversationId)}>
+            <button class="attention" class:blocker={project.status === 'blocked'} type="button" onclick={() => project.status === 'blocked' && !$live ? openDialog('blocker') : go('chat', project.conversationId)}>
               <span class="spread"><span class="headline">{project.title}</span><span class={'status ' + statusClass[project.status]}>{statusLabel[project.status]}</span></span>
               <span class="meta">{project.summary}</span>
             </button>
