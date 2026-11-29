@@ -148,7 +148,9 @@ func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
 	if err != nil {
 		return taskBriefMeta{}, err
 	}
-	text := redactString(string(data))
+	// Only the fields returned are redacted. Redacting the whole 8 KiB body on every call made a
+	// project list of 17 projects take 300 ms, and the body is never returned.
+	text := string(data)
 	var meta taskBriefMeta
 	// Parse simple front matter: ---\nkey: value\n---\n
 	lines := strings.Split(text, "\n")
@@ -191,6 +193,7 @@ func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
 		}
 		break
 	}
+	meta.Ticket, meta.Status, meta.Title = redactString(meta.Ticket), redactString(meta.Status), redactString(meta.Title)
 	return meta, nil
 }
 

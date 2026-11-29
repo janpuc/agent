@@ -424,3 +424,27 @@ func TestRedactPlainCredentialForms(t *testing.T) {
 		t.Errorf("assignment lost its context: %q", got)
 	}
 }
+
+// The brief title is shown on the phone, so a credential in it is redacted. The body is never
+// returned and is no longer scanned.
+func TestReadTaskBriefRedactsTitle(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "tasks", "t"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	body := "---\nid: t\nstatus: open\n---\n# Rotate sk-abcdefghijklmnopqrstuvwxyz123456 now\n\nbody\n"
+	if err := os.WriteFile(filepath.Join(dir, "tasks", "t", "BRIEF.md"), []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	anchor, err := NewAnchor(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta, err := readTaskBrief(anchor, filepath.Join("tasks", "t", "BRIEF.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(meta.Title, "sk-abcdef") || meta.Status != "open" {
+		t.Fatalf("title %q status %q", meta.Title, meta.Status)
+	}
+}
