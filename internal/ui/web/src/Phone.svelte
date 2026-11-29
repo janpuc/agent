@@ -4,11 +4,14 @@
   import Message from './Message.svelte';
   import Composer from './Composer.svelte';
   import Today from './Today.svelte';
+  import NeedsList from './NeedsList.svelte';
+  import ProjectList from './ProjectList.svelte';
+  import Usage from './Usage.svelte';
+  import DecisionNote from './DecisionNote.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
   import { focus, live, projects, refreshProject, rooms, refreshRoom } from './api';
   import type { ConversationSource } from './api';
-  import { attentionClass, countLabel, dayLabel, focusPhoneDraft, go, href, openDialog, openSource, returnAttention, statusClass, statusLabel, timeLabel } from './state';
-  import { triageLabel } from './attention';
+  import { focusPhoneDraft, go, href, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
   import type { Route } from './state';
   import type { Snapshot } from './types';
 
@@ -16,8 +19,8 @@
   let id = $derived(route.conversationId ?? $focus.task);
   let room = $derived($rooms[id]);
   let roomMessages = $derived(room?.items.filter(m => !m.surface) ?? []);
-  const groups = [{kind:'blocker', title:'Blocked'}, {kind:'decision', title:'Decisions'}, {kind:'ready', title:'Replies to read'}] as const;
-  let triage = $derived(triageLabel(snapshot.attention));
+  // From 1050 px live mode shows every screen beside the workspace rail, so this shell steps aside.
+  let shown = $derived(!($live && $wide) && ['needs', 'projects', 'chat', ...($live ? ['today', 'usage'] : [])].includes(route.view));
   let chatScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
   let lastScrolled = $state('');
@@ -55,7 +58,7 @@
   });
   $effect(() => {
     if (route.view === 'needs' && $returnAttention) {
-      const selector = 'attention-' + $returnAttention;
+      const selector = ($wide && $live ? 'wide-attention-' : 'attention-') + $returnAttention;
       void tick().then(() => document.getElementById(selector)?.focus({ preventScroll: true }));
     }
   });
@@ -67,7 +70,7 @@
     <div class="row row-tight">
       <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
       {#if $live}
-        <button class="btn quiet sm" type="button" onclick={() => openDialog('health')}>Usage</button>
+        <a class="btn quiet sm" href={href('usage')} aria-current={route.view === 'usage' ? 'page' : undefined}>Usage</a>
       {:else if titleId === 'needs-title'}
         <button class="btn quiet sm" type="button" onclick={() => openDialog('pair')}>Device</button>
       {/if}
@@ -75,7 +78,7 @@
   </header>
 {/snippet}
 
-{#snippet nav(active: 'needs' | 'today' | 'projects')}
+{#snippet nav(active: 'needs' | 'today' | 'projects' | undefined)}
   <nav class="phone-nav" aria-label="Phone navigation">
     {#each [{id:'needs', title:'Needs you'}, {id:'today', title:'Today'}, {id:'projects', title:'Projects'}] as const as item (item.id)}
       <a class="navitem" href={href(item.id)} aria-current={active === item.id ? 'page' : undefined}>
@@ -85,60 +88,32 @@
   </nav>
 {/snippet}
 
-<!-- Live Today shares the phone frame, header and bottom bar of the other tabs. -->
-<main class="device-stage" hidden={!['needs','projects','chat', ...($live ? ['today'] : [])].includes(route.view)}>
+<!-- Live Today and Usage share the header and bottom bar of the other tabs. Only the fixture
+     preview draws the phone frame, live mode is full bleed at every width. -->
+<main class="device-stage" class:framed={!$live} hidden={!shown}>
   <div class="device">
     <section class="phone-screen" hidden={route.view !== 'needs'} aria-labelledby="needs-title">
       {@render top('needs-title', 'Needs you')}
-      <div class="phone-scroll hero">
-        <p class="eyebrow">{dayLabel(snapshot.observedAt)}</p>
-        {#if triage}<p class="muted body-sm">{triage}.</p>
-        {:else if !snapshot.attention.length}<p class="meta">Nothing needs your attention right now.</p>{/if}
-        {#each groups as group (group.kind)}
-          {@const items = snapshot.attention.filter(item => item.kind === group.kind).sort((a,b) => a.at.localeCompare(b.at))}
-          {#if items.length}<p class="section-label">{group.title}</p>{/if}
-          {#each items as item (item.id)}
-            <button id={'attention-' + item.id} class="attention" class:blocker={item.kind === 'blocker'} class:lead={item.kind === 'decision'} type="button" onclick={() => openSource(item)}>
-              <span class="spread"><span class={'status ' + attentionClass[item.kind]}>{item.label}</span><time class="meta" datetime={item.at}>{timeLabel(item.at)}</time></span>
-              <span class="headline">{item.title}</span>
-              <span class="meta">{item.subtitle}</span>
-            </button>
-          {/each}
-        {/each}
-      </div>
+      <div class="phone-scroll hero"><div class="phone-column"><NeedsList {snapshot} idPrefix="attention-"/></div></div>
       {@render nav('needs')}
     </section>
 
     <section class="phone-screen" hidden={route.view !== 'projects'} aria-labelledby="projects-title">
       {@render top('projects-title', 'Projects')}
-      <div class="phone-scroll stack">
-        <p class="meta spread"><span>{$live ? 'This host' : 'Synthetic workspace'}</span><span>{countLabel(snapshot.projects.length, 'project')}</span></p>
-        {#each snapshot.projects as project (project.id)}
-          {#if project.id === 'scratch' && !$live}
-            <article class="card">
-              <div class="spread"><h3>{project.title}</h3><span class="meta">{statusLabel[project.status]}</span></div>
-              <p class="meta">{project.summary}</p>
-              <div class="row mt-1">
-                <button class="btn sm" type="button" onclick={() => openDialog('capture')}>New scratch</button>
-                {#if project.conversationId}<a class="btn quiet sm" href={href('chat', project.conversationId)}>Open conversation</a>{/if}
-              </div>
-            </article>
-          {:else}
-            <button class="attention" class:blocker={project.status === 'blocked'} type="button" onclick={() => project.status === 'blocked' && !$live ? openDialog('blocker') : go('chat', project.conversationId)}>
-              <span class="spread"><span class="headline">{project.title}</span><span class={'status ' + statusClass[project.status]}>{statusLabel[project.status]}</span></span>
-              <span class="meta">{project.summary}</span>
-            </button>
-          {/if}
-        {:else}<p class="meta">No projects are in this workspace.</p>{/each}
-      </div>
+      <div class="phone-scroll"><div class="phone-column"><ProjectList {snapshot}/></div></div>
       {@render nav('projects')}
     </section>
 
     {#if $live}
       <section class="phone-screen" hidden={route.view !== 'today'} aria-labelledby="today-title">
         {@render top('today-title', 'Today')}
-        <div class="phone-scroll hero"><Today {snapshot} framed/></div>
+        <div class="phone-scroll hero"><div class="phone-column"><Today {snapshot} framed/></div></div>
         {@render nav('today')}
+      </section>
+      <section class="phone-screen" hidden={route.view !== 'usage'} aria-labelledby="usage-title">
+        {@render top('usage-title', 'Usage')}
+        <div class="phone-scroll hero"><div class="phone-column">{#if route.view === 'usage' && shown}<Usage {snapshot}/>{/if}</div></div>
+        {@render nav(undefined)}
       </section>
     {/if}
 
@@ -181,6 +156,7 @@
             <div><button class="btn sm" type="button" onclick={() => openDialog('receipts')}>Fixture delivery receipts</button></div>
           {/if}
         </div>
+        {#if $live}<DecisionNote {snapshot} conversationId={id}/>{/if}
         <Composer {id} title={page.title} mode="phone" task={isTask} working={page.status === 'working'} projectSheet={$live || page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
       {:else}
         <header class="phone-top bar"><h1 id="chat-title">Conversation</h1><a class="btn sm" href={href('needs')}>Needs you</a></header>

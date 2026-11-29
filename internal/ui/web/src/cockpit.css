@@ -169,3 +169,85 @@ dialog::after {
 /* Key hints help a keyboard, not a touch screen. The Escape icon sits on the text line like the arrows. */
 .palette-keys kbd { display: inline-flex; align-items: center; vertical-align: middle; }
 @media (pointer: coarse) { .palette-keys { display: none; } }
+
+/* Live layout. One breakpoint scheme for every live screen (see state.ts):
+   under 1050 px the phone shell, full bleed, with content in a readable centred column,
+   from 1050 px the workspace rail beside a wide page or the chat panes.
+   Only the fixture preview keeps the phone frame. */
+.device-stage:not(.framed) {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  align-items: stretch;
+  background-image: none;
+}
+.device-stage:not(.framed) .device {
+  border: 0; border-radius: 0; box-shadow: none;
+  height: calc(100dvh - 44px - var(--notice-h, 0px)); min-height: 400px;
+}
+.device-stage:not(.framed) :is(.phone-top, .phone-nav, .composer) { padding-inline: max(16px, calc((100% - 720px) / 2)); }
+.phone-column { max-width: 720px; margin-inline: auto; }
+:is(.phone-column, .page-body) > .attention + .attention { margin-top: 10px; }
+.phone-screen:has(> .decision-note) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.workspace-pane:has(> .decision-note) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.context-body.chat-side:has(> .decision-note) { grid-template-rows: minmax(0, 1fr) auto auto; }
+
+/* The connection notice takes its own row, so the shell below shrinks and the tab bar stays on screen. */
+.live-shell:has(> .status-notice) { --notice-h: 48px; }
+.live-shell > .status-notice {
+  margin: 0; max-width: none; height: var(--notice-h); padding: 0 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border-bottom: 1px solid var(--line); background: var(--waiting-soft);
+}
+.live-shell > .status-notice .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.live-shell .work-stage { height: calc(100dvh - 44px - var(--notice-h, 0px)); }
+
+/* Wide pages beside the rail. */
+.work.paged { grid-template-columns: 232px minmax(0, 1fr); }
+.page-pane { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg-surface); }
+.page-pane .top h1 { font-size: var(--text-md); }
+.page-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px 28px 40px; }
+.page-body { max-width: 760px; margin-inline: auto; }
+.page-body.page-grid { max-width: 1180px; }
+.project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
+.project-grid > .attention { align-content: start; }
+
+/* Usage */
+.usage-page { display: grid; gap: 12px; }
+.usage-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.usage-legend li { display: inline-flex; align-items: center; gap: 6px; }
+.usage-grid { display: grid; gap: 12px; }
+.usage-wide .usage-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.usage-card { display: grid; gap: 12px; align-content: start; }
+.usage-window { display: grid; gap: 5px; }
+.usage-alerts { border-color: var(--waiting-dot); background: var(--waiting-soft); }
+.usage-alerts ul { list-style: none; padding: 0; }
+.usage-meter {
+  display: block; width: 100%; height: 6px; border: 0;
+  appearance: none; border-radius: 99px; overflow: hidden;
+  background: var(--line-strong); --bar: var(--working-dot);
+}
+.usage-meter.warn { --bar: var(--waiting-dot); }
+.usage-meter.high { --bar: var(--blocked-dot); }
+.usage-meter::-webkit-progress-bar { background: transparent; }
+.usage-meter::-webkit-progress-value { background: var(--bar); border-radius: 99px; }
+.usage-meter::-moz-progress-bar { background: var(--bar); border-radius: 99px; }
+.num { font-variant-numeric: tabular-nums; }
+.h3 { font-size: var(--text-base); letter-spacing: -0.015em; }
+
+/* What the open conversation is waiting on, above its composer. */
+.decision-note {
+  position: relative; display: grid; gap: 4px;
+  margin: 0 16px 8px; padding: 10px 12px 10px 17px;
+  border: 1px solid var(--line); border-radius: var(--r-md); background: var(--bg-subtle);
+}
+.decision-note::before {
+  content: ''; position: absolute; left: 6px; top: 10px; bottom: 10px; width: 3px;
+  border-radius: 99px; background: var(--waiting-dot);
+}
+.decision-note.blocker::before { background: var(--blocked-dot); }
+.decision-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.model-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
+.usage-legend { list-style: none; padding: 0; }
+/* A delivery reason can be a sentence, so it wraps to two lines instead of cutting off. */
+.delivery-row .truncate { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.live-shell > .status-notice .btn { white-space: nowrap; }

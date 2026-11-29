@@ -8,21 +8,30 @@
   import Diff from './Diff.svelte';
   import Board from './Board.svelte';
   import Icon from './Icon.svelte';
-  import { href, openDialog, percentLabel, statusClass, statusLabel } from './state';
+  import NeedsList from './NeedsList.svelte';
+  import ProjectList from './ProjectList.svelte';
+  import Today from './Today.svelte';
+  import Usage from './Usage.svelte';
+  import DecisionNote from './DecisionNote.svelte';
+  import { href, openDialog, pages, percentLabel, statusClass, statusLabel, wide } from './state';
   import { needsCount } from './attention';
   import type { Route } from './state';
   import type { ProjectDetail, Snapshot } from './types';
 
   let { route, snapshot, project, reviewPreset, source, retrySource }: {
-    route: Route; snapshot: Snapshot; project: ProjectDetail; reviewPreset: 'review' | 'parallel';
+    route: Route; snapshot: Snapshot; project?: ProjectDetail; reviewPreset: 'review' | 'parallel';
     source: ConversationSource; retrySource: () => void;
   } = $props();
   let projectId = $derived($focus.main);
   let taskId = $derived(route.view === 'parallel' && route.conversationId ? route.conversationId : $focus.task);
   let main = $derived($rooms[projectId]);
   let aside = $derived($rooms[taskId]);
-  let diff = $derived(project.diffs[0]);
-  let usage = $derived(project.usage);
+  let diff = $derived(project?.diffs[0]);
+  let usage = $derived(project?.usage);
+  // From 1050 px the four top level pages sit beside the rail like the chats do.
+  let page = $derived($live && $wide && (pages as readonly string[]).includes(route.view) ? route.view as typeof pages[number] : undefined);
+  const pageTitles = { needs: 'Needs you', today: 'Today', projects: 'Projects', usage: 'Usage' };
+  let shownView = $derived(['review','parallel','board','focus'].includes(route.view) || !!page);
   const panes = [{ id:'review', title:'Diff' }, { id:'parallel', title:'Task chat' }, { id:'board', title:'Board' }] as const;
   // Live mode has no diff source, so its context pane offers the task chat and the board.
   let shownPanes = $derived($live ? panes.filter(pane => pane.id !== 'review') : panes);
@@ -60,22 +69,23 @@
   <button class="btn quiet sm xs bleed-l" type="button" onclick={() => loadEarlier(roomId, scroller)} disabled={earlier[roomId] === 'loading'}>{earlier[roomId] === 'loading' ? 'Loading earlier messages' : earlier[roomId] === 'failed' ? 'Retry earlier messages' : 'Load earlier'}</button>
 {/snippet}
 
-<main class="work-stage" hidden={!['review','parallel','board','focus'].includes(route.view)}>
-  <div class="work" class:focus={route.view === 'focus'}>
+<main class="work-stage" hidden={!shownView}>
+  <div class="work" class:focus={route.view === 'focus'} class:paged={!!page}>
     <aside class="rail" aria-label="Workspace navigation">
       <nav aria-label="Workspace views">
         <button class="navitem" type="button" aria-keyshortcuts="Meta+K Control+K" onclick={() => openDialog('palette')}><span>Commands</span><kbd aria-hidden="true">⌘K</kbd></button>
-        <a class="navitem" href={href('needs')}><span>Needs you</span><span class="count wait">{needsCount(snapshot.attention)}</span></a>
-        <a class="navitem" href={href('today')}><span>Today</span>{#if !$live}<span class="count">{snapshot.today.changes.length}</span>{/if}</a>
-        <a class="navitem" href={href('projects')}><span>Projects</span></a>
-        {#if $live}<button class="navitem" type="button" onclick={() => openDialog('search')}><span>Search</span></button>{/if}
+        <a class="navitem" href={href('needs')} aria-current={page === 'needs' ? 'page' : undefined}><span>Needs you</span><span class="count wait">{needsCount(snapshot.attention)}</span></a>
+        <a class="navitem" href={href('today')} aria-current={page === 'today' ? 'page' : undefined}><span>Today</span>{#if !$live}<span class="count">{snapshot.today.changes.length}</span>{/if}</a>
+        <a class="navitem" href={href('projects')} aria-current={page === 'projects' ? 'page' : undefined}><span>Projects</span></a>
+        {#if $live}<a class="navitem" href={href('usage')} aria-current={page === 'usage' ? 'page' : undefined}><span>Usage</span></a>
+          <button class="navitem" type="button" onclick={() => openDialog('search')}><span>Search</span></button>{/if}
         {#if !$live}<button class="navitem" type="button" onclick={() => openDialog('notifications')}><span>Notifications</span><span class="count">{snapshot.notifications.length}</span></button>{/if}
       </nav>
       <section aria-labelledby="rail-projects">
-        <p class="rail-heading" id="rail-projects">Pinned projects</p>
+        <p class="rail-heading" id="rail-projects">{$live ? 'Project chats' : 'Pinned projects'}</p>
         {#each snapshot.projects as p (p.id)}
           {#if $live}
-            <a class="navitem" href={href('board', p.id)} aria-current={p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={statusLabel[p.status]}></span></a>
+            <a class="navitem" href={href('board', p.id)} aria-current={!page && p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={statusLabel[p.status]}></span></a>
           {:else if p.id === 'workbench'}
             <a class="navitem" href={href('review')} aria-current="page"><span>{p.title}</span><span class="rail-dot working" aria-label="Working"></span></a>
           {:else if p.id === 'scratch'}
@@ -91,7 +101,7 @@
         <a class="navitem" href={href('parallel')} aria-current={route.view === 'parallel' ? 'page' : undefined}><span>Parallel</span></a>
         <a class="navitem" href={href('focus')} aria-current={route.view === 'focus' ? 'page' : undefined}><span>Focus</span></a>
       </section>{/if}
-      <div class="foot">
+      {#if !$live}<div class="foot">
         {#if usage}
           <button class="health-pill" type="button" onclick={() => openDialog('health')}>
             <span class="spread full-w"><span class="label-xs-strong">Generation {usage.generation}</span>{#if usage.contextPercent !== undefined}<span class="meta">{percentLabel(usage.contextPercent)}</span>{/if}</span>
@@ -99,17 +109,32 @@
             <span class="meta">{usage.rotationDue ? 'Rotation due' : 'Usage and health'}</span>
           </button>
         {/if}
-        <p class="meta px-1">{$live ? 'Live' : 'Fixture workspace'}</p>
-      </div>
+        <p class="meta px-1">Fixture workspace</p>
+      </div>{/if}
     </aside>
 
+    {#if page}
+      <section class="page-pane" aria-labelledby="page-title">
+        <header class="top"><h1 id="page-title">{pageTitles[page]}</h1>
+          <button type="button" class="btn quiet sm" onclick={() => openDialog('search')}>Search</button></header>
+        <div class="page-scroll"><div class="page-body" class:page-grid={page === 'projects' || page === 'usage'}>
+          {#if page === 'needs'}<NeedsList {snapshot} idPrefix="wide-attention-"/>
+          {:else if page === 'projects'}<ProjectList {snapshot} grid/>
+          {:else if page === 'today'}<Today {snapshot} framed/>
+          {:else}<Usage {snapshot} wide/>{/if}
+        </div></div>
+      </section>
+    {:else if project}
     <section class="workspace-pane" aria-labelledby="primary-title">
       <header class="top">
         <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
           {#if main}<span class={'status ' + statusClass[main.page.status]}>{statusLabel[main.page.status]}</span>{/if}
         </div>
         <div class="row row-snug">
-          {#if main?.page.model}<button type="button" class="btn sm" onclick={() => openDialog('mac-model')}>{main.page.model}</button>{/if}
+          {#if main?.page.model}
+            {#if $live}<span class="model-label meta" title={'The model of the latest turn, read from the session log. Change it with /model in the Rex tab.'}>{main.page.model.slice(main.page.model.indexOf('/') + 1)}</span>
+            {:else}<button type="button" class="btn sm" onclick={() => openDialog('mac-model')}>{main.page.model}</button>{/if}
+          {/if}
           {#if route.view !== 'focus'}<button type="button" class="btn quiet sm narrow-only" onclick={() => {
             document.getElementById('workspace-context')?.scrollIntoView({ block: 'start' });
           }}>Context</button>{/if}
@@ -121,12 +146,14 @@
       <div class="pane-scroll turns" aria-label="Project conversation" bind:this={mainScroller}>
         <div class="spread">
           {#if $live && main?.before}{@render more(projectId, mainScroller)}{:else}<span></span>{/if}
-          {#if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
+          {#if usage && $live}<span class="meta" title="Pi session generation of this project. Rotation due means the agent offers /rotate after its current task.">Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</span>
+          {:else if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
         </div>
         {#each main?.items ?? [] as message (message.id)}
           <Message {message} surface="work" conversationId={projectId}/>
         {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
       </div>
+      {#if $live}<DecisionNote {snapshot} conversationId={projectId}/>{/if}
       <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
     </section>
 
@@ -164,11 +191,13 @@
             <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>
           {/if}
         </div>
+        {#if aside && $live}<DecisionNote {snapshot} conversationId={taskId}/>{/if}
         {#if aside}<Composer id={taskId} title={aside.page.title} mode="side" working={aside.page.status === 'working'}/>{/if}
       </section>
       <section class="context-body stack" hidden={route.view !== 'board'} aria-labelledby="board-title">
         <Board {project}/>
       </section>
     </section>
+    {/if}
   </div>
 </main>

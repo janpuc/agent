@@ -3,7 +3,7 @@
   import { get } from 'svelte/store';
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, toggleTheme, wide } from './state';
+  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, timeLabel, toggleTheme, wide } from './state';
   import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -25,10 +25,15 @@
   let workspaceUnavailable = $state(false);
   let retrying = $state(false);
   let online = $state(navigator.onLine);
-  // Coming back online retries a failed first load by itself.
+  // Losing the network shows the notice at once instead of after the event stream times out, and
+  // coming back reconnects by itself.
   function backOnline() {
     online = true;
-    if (!$snapshot) void connect();
+    if (!$snapshot || $health === 'stale') void connect();
+  }
+  function wentOffline() {
+    online = false;
+    if ($snapshot) health.set('stale');
   }
   let source = $state<ConversationSource>('loading');
   let sourceAttempt = $state(0);
@@ -107,12 +112,14 @@
   // unknown routes go to Needs you, and the fixture diff pane gives way to the board.
   // From 1050 px a chat opens in the Work layout: a project beside its board, a task beside its
   // project. Narrower, the Work routes fall back to the phone chat, so a link works on both.
-  const liveViews: readonly View[] = ['needs', 'today', 'projects', 'chat', 'parallel', 'board', 'focus'];
+  const liveViews: readonly View[] = ['needs', 'today', 'projects', 'usage', 'chat', 'parallel', 'board', 'focus'];
   $effect(() => {
     if (!$live) return;
     const { view, conversationId, messageId, unknown } = $route;
     const task = conversationId?.includes('__');
-    if (unknown || !liveViews.includes(view) && view !== 'review') location.replace(href('needs'));
+    // A cold start without a link opens Needs you on every width.
+    if (!location.hash || location.hash === '#') location.replace(href('needs'));
+    else if (unknown || !liveViews.includes(view) && view !== 'review') location.replace(href('needs'));
     else if ($wide && view === 'chat' && conversationId) location.replace(href(task ? 'parallel' : 'board', conversationId, messageId));
     else if ($wide && view === 'review') location.replace(href('board', conversationId, messageId));
     else if (!$wide && desktop.includes(view)) location.replace(conversationId ? href('chat', conversationId, messageId) : href('projects'));
@@ -186,14 +193,14 @@
     if (e.shiftKey && e.key.toLowerCase() === 'l') {
       e.preventDefault();
       go($route.view === 'focus' ? previous : 'focus');
-    } else if (!e.shiftKey && ['1','2','3'].includes(e.key)) {
+    } else if (!e.shiftKey && ['1','2','3','4'].includes(e.key) && (e.key !== '4' || $live)) {
       e.preventDefault();
-      go(e.key === '1' ? 'needs' : e.key === '2' ? 'today' : 'projects');
+      go((['needs', 'today', 'projects', 'usage'] as const)[Number(e.key) - 1]);
     }
   }
 </script>
 
-<svelte:window onkeydown={shortcuts} ononline={backOnline} onoffline={() => online = false}/>
+<svelte:window onkeydown={shortcuts} ononline={backOnline} onoffline={wentOffline}/>
 
 <header class="band">
   <a class="brand" href={$live ? href('needs') : href('home')}><Mark size={22}/>Rex</a>
@@ -209,15 +216,15 @@
 </header>
 
 {#if ready && $snapshot}
-  <div data-cockpit-ready>
+  <div data-cockpit-ready class:live-shell={$live}>
     {#if $health === 'stale' || workspaceUnavailable}
-      <div class="status-notice row">
-        <p class="meta" role="status"><strong>Stale source</strong>: {$live ? 'The cockpit on this host is unreachable.' : 'The fixture source is unreachable.'} Showing the last loaded data.</p>
-        <button class="btn sm" type="button" onclick={connect} disabled={retrying}>{retrying ? 'Retrying' : 'Retry connection'}</button>
+      <div class="status-notice">
+        <p class="meta" role="status" title={$live ? 'The cockpit reconnects by itself when the host answers again.' : 'The fixture source is unreachable.'}><strong>{online ? 'Connection lost' : 'Offline'}</strong>. Data from {timeLabel($snapshot.observedAt)}.</p>
+        <button class="btn quiet sm" type="button" onclick={connect} disabled={retrying}>{retrying ? 'Retrying' : 'Retry'}</button>
       </div>
     {/if}
     <Phone snapshot={$snapshot} route={$route} {source} {retrySource}/>
-    {#if workbench}<Work project={workbench} snapshot={$snapshot} route={$route} reviewPreset={previous} {source} {retrySource}/>{/if}
+    {#if workbench || $live}<Work project={workbench} snapshot={$snapshot} route={$route} reviewPreset={previous} {source} {retrySource}/>{/if}
     {#if $route.view === 'home'}<Landing/>
     {:else if $route.view === 'today' && !$live}<Today snapshot={$snapshot}/>
     {:else if $route.view === 'terminal'}
