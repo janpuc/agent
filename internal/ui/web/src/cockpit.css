@@ -127,7 +127,8 @@
 /* A closed task row keeps its id visible and cuts only its title. */
 .closed-task { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .closed-task .truncate { flex: 1 1 0; }
-.closed-task .mono { flex: none; margin-inline-start: auto; }
+.closed-task .mono { flex: none; }
+.closed-task .truncate + .mono { margin-inline-start: auto; }
 .phone-dialog .card { min-width: 0; overflow: hidden; }
 .chat-heading { min-width: 0; }
 .clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }

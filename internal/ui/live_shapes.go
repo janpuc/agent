@@ -648,10 +648,11 @@ func (h *liveHandler) liveTasksWithAttention(project string, attention []uiAtten
 	if err != nil {
 		return []uiTask{}, 0
 	}
-	waiting := map[string]bool{}
+	waiting, deciding := map[string]bool{}, map[string]bool{}
 	for _, a := range attention {
 		if a.ProjectID == project {
 			waiting[a.ConversationID] = true
+			deciding[a.ConversationID] = deciding[a.ConversationID] || a.Kind != "ready"
 		}
 	}
 	folder := filepath.Join(h.vh.Root, project)
@@ -671,7 +672,8 @@ func (h *liveHandler) liveTasksWithAttention(project string, attention []uiAtten
 			summary = t.Ticket + ", " + summary
 		}
 		running := column != "closed" && ws.RunningTask(folder, t.ID)
-		ready := column == "needs-you" && h.closeReady(project, t.ID)
+		// An open decision or blocker outranks a reply that offers to close.
+		ready := column == "needs-you" && !deciding[id] && h.closeReady(project, t.ID)
 		list = append(list, uiTask{ID: t.ID, Title: clipTitle(taskTitle(t.ID, t.Title), 160), Status: taskStatus(column, running, ready), Column: column, Summary: summary, ConversationID: id})
 	}
 	return list, open
