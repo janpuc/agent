@@ -1,0 +1,188 @@
+$ agent task new garden --slug audit 'Audit the speakers'
+exit 0
+--- stdout
+garden: task audit opened
+
+$ agent task new garden --slug audit Again
+exit 1
+--- stderr
+agent: audit: task identity already used, folders are never reused
+
+$ agent task new garden --slug empty ' '
+exit 1
+--- stderr
+agent: A task needs a brief, or --wait to paste it in the tab
+
+$ agent task new admin ADMIN-7 'Review access'
+exit 0
+--- stdout
+admin: task ADMIN-7 opened
+
+$ agent task new garden --wait GARDEN-3
+exit 0
+--- stdout
+garden: task GARDEN-3 opened
+
+$ agent task new garden --model test/other:low --slug other 'Try another model'
+exit 0
+--- stdout
+garden: task other opened
+
+$ PI_PROJECT=garden agent task new --slug local 'From the session'
+exit 0
+--- stdout
+garden: task local opened
+
+$ agent task new garden --slug fifth 'Over the limit'
+exit 1
+--- stderr
+agent: garden: maxOpen=4, close an existing task first
+
+$ agent task ls
+exit 0
+--- stdout
+admin ADMIN-7 status=open ticket=ADMIN-7 pi=no host=hub
+garden GARDEN-3 status=open ticket=GARDEN-3 pi=no host=hub
+garden audit status=open ticket=none pi=no host=hub
+garden local status=open ticket=none pi=no host=hub
+garden other status=open ticket=none pi=no host=hub
+
+$ agent task ls garden
+exit 0
+--- stdout
+garden GARDEN-3 status=open ticket=GARDEN-3 pi=no host=hub
+garden audit status=open ticket=none pi=no host=hub
+garden local status=open ticket=none pi=no host=hub
+garden other status=open ticket=none pi=no host=hub
+
+$ PI_PROJECT=garden agent task ls
+exit 0
+--- stdout
+admin ADMIN-7 status=open ticket=ADMIN-7 pi=no host=hub
+garden GARDEN-3 status=open ticket=GARDEN-3 pi=no host=hub
+garden audit status=open ticket=none pi=no host=hub
+garden local status=open ticket=none pi=no host=hub
+garden other status=open ticket=none pi=no host=hub
+
+$ agent task send garden audit Check the bridge
+exit 0
+--- stdout
+garden: task audit restart, folder retained
+garden: message queued for task audit, delivered when it is idle
+
+$ agent task send --steer garden audit 'Stop, wrong file'
+exit 0
+--- stdout
+garden: task audit restart, folder retained
+garden: steering message queued for task audit, delivered after its current tool call
+
+$ agent task send garden --steer audit 'Steer after the project'
+exit 0
+--- stdout
+garden: task audit restart, folder retained
+garden: steering message queued for task audit, delivered after its current tool call
+
+$ agent task send garden audit ' '
+exit 1
+--- stderr
+agent: A message cannot be empty
+
+$ agent task send garden nobody Hello
+exit 1
+--- stderr
+agent: open $HOME/Projects/garden/.agent/tasks/nobody/meta.json: no such file or directory
+
+$ agent task ticket garden audit GARDEN-12
+exit 0
+--- stdout
+garden: task audit ticket, folder retained
+
+$ PI_PROJECT=garden agent task ticket audit GARDEN-12
+exit 0
+--- stdout
+garden: task audit ticket, folder retained
+
+$ agent task ticket garden audit GARDEN-13
+exit 1
+--- stderr
+agent: A ticket is already attached
+
+$ agent task ticket garden audit ../x
+exit 1
+--- stderr
+agent: Invalid ticket identity
+
+$ agent task restart garden audit
+exit 0
+--- stdout
+garden: task audit restart, folder retained
+
+$ agent task restart garden audit
+exit 0
+--- stdout
+garden: task audit restart, folder retained
+
+$ agent task ls garden
+exit 0
+--- stdout
+garden GARDEN-3 status=open ticket=GARDEN-3 pi=no host=hub
+garden audit status=open ticket=GARDEN-12 pi=yes host=hub
+garden local status=open ticket=none pi=no host=hub
+garden other status=open ticket=none pi=no host=hub
+
+$ agent GARDEN-12
+exit 1
+--- stderr
+agent: GARDEN-12: no project here takes tickets, use agent task new <project> --wait GARDEN-12
+
+$ agent GARDEN-12
+exit 1
+--- stderr
+agent: GARDEN-12: no project here takes tickets, use agent task new <project> --wait GARDEN-12
+
+$ agent ADMIN-7
+exit 0
+--- stdout
+admin: task ADMIN-7 restart, folder retained
+admin: task ADMIN-7 shown
+
+$ agent task close garden audit
+exit 0
+--- stdout
+garden: task audit close, folder retained
+
+$ agent task close garden audit
+exit 0
+--- stdout
+garden: task audit close, folder retained
+
+$ agent task send garden other 'Still open'
+exit 0
+--- stdout
+garden: task other restart, folder retained
+garden: message queued for task other, delivered when it is idle
+
+$ agent task finalize garden audit
+exit 1
+--- stderr
+agent: Only the task session may finalize its close
+
+$ agent NEW-1
+exit 1
+--- stderr
+agent: NEW-1: no project here takes tickets, use agent task new <project> --wait NEW-1
+
+$ PI_PROJECT=garden agent NEW-2
+exit 1
+--- stderr
+agent: garden: maxOpen=4, close an existing task first
+
+$ agent task ls
+exit 0
+--- stdout
+admin ADMIN-7 status=open ticket=ADMIN-7 pi=no host=hub
+garden GARDEN-3 status=open ticket=GARDEN-3 pi=no host=hub
+garden audit status=closing ticket=GARDEN-12 pi=no host=hub
+garden local status=open ticket=none pi=no host=hub
+garden other status=open ticket=none pi=no host=hub
+

@@ -142,6 +142,17 @@ func (s Spec) validate(job bool) error {
 	return validPath(s.Path)
 }
 
+// ValidID reports whether id has the form of a job id.
+func ValidID(id string) bool { return idPattern.MatchString(id) }
+
+// Find reads one job without changing it.
+func Find(home, id string) (Job, error) {
+	if !ValidID(id) {
+		return Job{}, fmt.Errorf("invalid job id %q", id)
+	}
+	return load(filepath.Join(Dir(home), id, "job.json"))
+}
+
 func load(path string) (Job, error) {
 	var job Job
 	data, err := os.ReadFile(path)

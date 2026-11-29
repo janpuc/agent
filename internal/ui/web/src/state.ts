@@ -1,0 +1,118 @@
+import { get, writable } from 'svelte/store';
+import { focus } from './api';
+import type { Attention, Message, Status } from './types';
+
+export const views = ['home', 'needs', 'projects', 'chat', 'review', 'parallel', 'board', 'focus', 'today', 'terminal'] as const;
+export type View = typeof views[number];
+export type Route = { view: View; conversationId?: string; messageId?: string };
+export function readRoute(): Route {
+  const [oldView, conversationId, messageId] = location.hash.slice(1).split('/');
+  const aliases: Record<string, View> = { 'diff-pane': 'review', 'board-pane': 'board', 'side-chat': 'parallel' };
+  let saved = 'review';
+  try { if (localStorage.getItem('agent-cockpit.layout') === 'parallel') saved = 'parallel'; } catch { /* No local storage. */ }
+  const fallback: View = matchMedia('(max-width: 775px)').matches ? 'needs' : saved === 'parallel' ? 'parallel' : 'review';
+  const view = (views as readonly string[]).includes(oldView) ? oldView as View : aliases[oldView] ?? fallback;
+  const id = (x?: string) => x && /^[a-zA-Z0-9_-]{1,64}$/.test(x) ? x : undefined;
+  return { view, conversationId: id(conversationId), messageId: id(messageId) };
+}
+export const route = writable<Route>(readRoute());
+export function href(view: View, conversationId?: string, messageId?: string) {
+  return '#' + [view, ...(conversationId ? [encodeURIComponent(conversationId)] : []), ...(messageId ? [encodeURIComponent(messageId)] : [])].join('/');
+}
+export function go(view: View, conversationId?: string, messageId?: string) {
+  location.hash = href(view, conversationId, messageId);
+}
+export const returnAttention = writable<string>();
+export const drafts = writable<Record<string, string>>({});
+export const focusPhoneDraft = writable<string | undefined>();
+export const previewReceipts = writable<Record<string, boolean>>({});
+export const captureDraft = writable({ title: '', brief: '' });
+export const messageActions = writable<{ message: Message; conversationId: string }>();
+let modalOpener: HTMLElement | undefined;
+
+export function openDialog(id: string) {
+  const next = document.getElementById(id);
+  if (!(next instanceof HTMLDialogElement) || next.open) return;
+  const prior: HTMLDialogElement | null = document.querySelector('dialog[open]');
+  if (prior) prior.close();
+  else if (document.activeElement instanceof HTMLElement) modalOpener = document.activeElement;
+  next.showModal();
+}
+export function closeDialog({ currentTarget }: Event) {
+  if (!(currentTarget instanceof HTMLDialogElement)) return;
+  if (document.querySelector('dialog[open]')) return;
+  if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
+  modalOpener = undefined;
+}
+export function dismiss() {
+  document.querySelector<HTMLDialogElement>('dialog[open]')?.close();
+}
+export function jumpToPhoneDraft(conversationId: string) {
+  modalOpener = undefined;
+  dismiss();
+  focusPhoneDraft.set(conversationId);
+  const current = get(route);
+  if (current.view !== 'chat' || (current.conversationId ?? get(focus).task) !== conversationId) go('chat', conversationId);
+}
+export function openSource(source: Attention) {
+  dismiss();
+  if (source.kind === 'blocker') {
+    openDialog('blocker');
+  } else {
+    returnAttention.set(source.id);
+    go('chat', source.conversationId, source.messageId);
+  }
+}
+
+const zone = 'Europe/Warsaw';
+const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const date = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'long', day: 'numeric', month: 'long' });
+const offset = new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 'shortOffset' });
+export const zoneLabel = (at: string) => offset.formatToParts(new Date(at)).some(p => p.type === 'timeZoneName' && p.value === 'GMT+2') ? 'CEST' : 'CET';
+export const timeLabel = (at: string) => `${clock.format(new Date(at))}\u00a0${zoneLabel(at)}`;
+export const percentLabel = (value: number) => `${value}\u00a0%`;
+const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short' });
+const calendarDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
+// A time on another day than the observation names its weekday, so a weekly reset or an older
+// baseline does not read as today.
+export const dayTimeLabel = (at: string, observedAt: string) =>
+  calendarDay.format(new Date(at)) === calendarDay.format(new Date(observedAt)) ? timeLabel(at) : `${weekday.format(new Date(at))} ${timeLabel(at)}`;
+export const countLabel = (count: number, singular: string, plural = singular + 's') =>
+  `${count.toLocaleString('en-GB')}\u00a0${count === 1 ? singular : plural}`;
+export function dayLabel(at: string) {
+  const parts = date.formatToParts(new Date(at));
+  const part = (type: string) => parts.find(value => value.type === type)?.value;
+  return `${part('weekday')}, ${part('day')} ${part('month')}`;
+}
+export const statusClass: Record<Status, string> = { working: 'pass', idle: '', waiting: 'wait', blocked: 'block', stopped: '', unknown: '', closing: 'wait' };
+export const attentionClass = { blocker: 'block', decision: 'wait', ready: 'pass' };
+
+export type Theme = 'system' | 'light' | 'dark';
+function preference(): Theme {
+  try {
+    const stored = localStorage.getItem('agent-cockpit.theme');
+    return stored === 'light' || stored === 'dark' ? stored : 'system';
+  } catch { return 'system'; }
+}
+const systemTheme = matchMedia('(prefers-color-scheme: dark)');
+function syncThemeChrome(value: Theme) {
+  const scheme = value === 'system' ? (systemTheme.matches ? 'dark' : 'light') : value;
+  document.querySelector('meta[name="color-scheme"]')?.setAttribute('content', scheme);
+  const color = getComputedStyle(document.documentElement).getPropertyValue('--bg-canvas').trim();
+  if (color) document.querySelector('meta[name="theme-color"]')?.setAttribute('content', color);
+}
+export const theme = writable<Theme>(preference());
+systemTheme.addEventListener('change', () => syncThemeChrome(get(theme)));
+theme.subscribe(value => {
+  if (value === 'system') delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = value;
+  syncThemeChrome(value);
+  try {
+    if (value === 'system') localStorage.removeItem('agent-cockpit.theme');
+    else localStorage.setItem('agent-cockpit.theme', value);
+  } catch { /* Presentation works without storage. */ }
+});
+export function toggleTheme() {
+  const current = document.documentElement.dataset.theme ?? (systemTheme.matches ? 'dark' : 'light');
+  theme.set(current === 'dark' ? 'light' : 'dark');
+}

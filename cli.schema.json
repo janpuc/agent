@@ -1,0 +1,1406 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/janpuc/agent/cli.schema.json",
+  "title": "agent --json",
+  "description": "agent --json <command> prints one JSON document on stdout and nothing on stderr. command names the command line, as listed in commands, which maps it to the schema of its result. ok false carries error, and result only when the command did part of its work, such as up, adopt or watch. Exit codes are those of the text form. Fields are only ever added within a version. A command that changes state runs at most once per action id: agent --action-id <ULID> repeats the stored receipt for the same request, refuses another request with action_conflict and refuses a call whose first run never finished with uncertain. Without --action-id a command never mints an id, keeps no record and runs as it did before action ids existed. --action-id on a command that changes nothing is a usage error.",
+  "version": 1,
+  "type": "object",
+  "properties": {
+    "command": {
+      "type": "string"
+    },
+    "ok": {
+      "type": "boolean"
+    },
+    "actionId": {
+      "type": "string",
+      "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+      "description": "A mutation's action id, present only when it was given with --action-id. Pass it again with --action-id to retry the same action. A command without --action-id has no action id and no record."
+    },
+    "outcome": {
+      "enum": [
+        "done",
+        "failed",
+        "refused",
+        "uncertain"
+      ],
+      "description": "With --action-id, the mutation's outcome. failed may have changed part of its state, refused ran nothing, uncertain started and never finished, so it is not run again."
+    },
+    "replayed": {
+      "type": "boolean",
+      "description": "The receipt of an earlier call with this action id, nothing ran again."
+    },
+    "unrecorded": {
+      "type": "boolean",
+      "description": "With --action-id, the mutation ran but its completion could not be made durable, so a retry with the id may read uncertain."
+    },
+    "receipt": {
+      "$ref": "#/$defs/receipt",
+      "description": "With replayed, the stored receipt of the earlier call, in place of result, which only the first call has."
+    },
+    "result": {},
+    "error": {
+      "$ref": "#/$defs/error"
+    }
+  },
+  "required": [
+    "command",
+    "ok"
+  ],
+  "additionalProperties": false,
+  "commands": {
+    "help": {
+      "$ref": "#/$defs/help"
+    },
+    "namespace": {
+      "$ref": "#/$defs/namespace"
+    },
+    "ls": {
+      "$ref": "#/$defs/listing"
+    },
+    "digest": {
+      "$ref": "#/$defs/digest"
+    },
+    "doctor": {
+      "$ref": "#/$defs/doctor"
+    },
+    "watch": {
+      "$ref": "#/$defs/watch"
+    },
+    "todo": {
+      "$ref": "#/$defs/todo"
+    },
+    "todo.all": {
+      "$ref": "#/$defs/todoAll"
+    },
+    "schedule.ls": {
+      "$ref": "#/$defs/schedules"
+    },
+    "schedule.add": {
+      "$ref": "#/$defs/scheduleChanged"
+    },
+    "schedule.rm": {
+      "$ref": "#/$defs/scheduleChanged"
+    },
+    "job.run": {
+      "$ref": "#/$defs/jobQueued"
+    },
+    "job.ls": {
+      "$ref": "#/$defs/jobs"
+    },
+    "job.cancel": {
+      "$ref": "#/$defs/job"
+    },
+    "ask": {
+      "$ref": "#/$defs/sent"
+    },
+    "reply": {
+      "$ref": "#/$defs/sent"
+    },
+    "task.new": {
+      "$ref": "#/$defs/taskOpened"
+    },
+    "task.ls": {
+      "$ref": "#/$defs/tasks"
+    },
+    "task.send": {
+      "$ref": "#/$defs/taskSent"
+    },
+    "task.ticket": {
+      "$ref": "#/$defs/taskChanged"
+    },
+    "task.close": {
+      "$ref": "#/$defs/taskChanged"
+    },
+    "task.restart": {
+      "$ref": "#/$defs/taskChanged"
+    },
+    "task.finalize": {
+      "$ref": "#/$defs/taskChanged"
+    },
+    "ticket": {
+      "$ref": "#/$defs/ticketShown"
+    },
+    "scratch.open": {
+      "$ref": "#/$defs/projectOpened"
+    },
+    "scratch.new": {
+      "$ref": "#/$defs/taskOpened"
+    },
+    "scratch.ls": {
+      "$ref": "#/$defs/tasks"
+    },
+    "scratch.fold": {
+      "$ref": "#/$defs/taskChanged"
+    },
+    "scratch.promote": {
+      "$ref": "#/$defs/scratchPromoted"
+    },
+    "scratch.restart": {
+      "$ref": "#/$defs/taskChanged"
+    },
+    "open": {
+      "$ref": "#/$defs/projectOpened"
+    },
+    "up": {
+      "$ref": "#/$defs/up"
+    },
+    "restart": {
+      "$ref": "#/$defs/restart"
+    },
+    "adopt": {
+      "$ref": "#/$defs/adopted"
+    },
+    "archive": {
+      "$ref": "#/$defs/archived"
+    },
+    "register": {
+      "$ref": "#/$defs/registered"
+    },
+    "ui.pair": {
+      "$ref": "#/$defs/pairing"
+    },
+    "ui.revoke": {
+      "$ref": "#/$defs/revoked"
+    },
+    "ui.devices": {
+      "$ref": "#/$defs/devices"
+    }
+  },
+  "errorOnly": {
+    "description": "Command ids of command lines that only ever fail: an incomplete or unknown form, and internal forms that refuse --json.",
+    "enum": [
+      "task",
+      "job",
+      "schedule",
+      "unknown",
+      "internal"
+    ]
+  },
+  "$defs": {
+    "error": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "usage",
+            "invalid",
+            "unknown_project",
+            "not_found",
+            "conflict",
+            "archived",
+            "limit",
+            "refused",
+            "failed",
+            "action_conflict",
+            "in_progress",
+            "uncertain",
+            "unrecorded"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false,
+      "description": "A failed command. code is stable, message is the text the command prints and may change."
+    },
+    "help": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "namespace": {
+      "type": "object",
+      "properties": {
+        "namespace": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "namespace"
+      ],
+      "additionalProperties": false
+    },
+    "repository": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "missing": {
+          "type": "boolean"
+        },
+        "localOnly": {
+          "type": "boolean"
+        },
+        "unregistered": {
+          "type": "boolean"
+        },
+        "branch": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "ahead": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "missing",
+        "localOnly",
+        "unregistered",
+        "dirty",
+        "ahead"
+      ],
+      "additionalProperties": false,
+      "description": "One repository of a workspace. A missing member has no branch. ahead is null without an upstream."
+    },
+    "projectStatus": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "lifecycle": {
+          "enum": [
+            "active",
+            "archived"
+          ]
+        },
+        "init": {
+          "type": "string"
+        },
+        "folder": {
+          "type": "boolean"
+        },
+        "rex": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "generation": {
+          "type": "integer"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "restartPending": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string"
+        },
+        "providers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tasks": {
+          "type": "integer"
+        },
+        "repositories": {
+          "oneOf": [
+            {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/repository"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "lifecycle",
+        "init",
+        "folder",
+        "rex",
+        "running",
+        "generation",
+        "requests",
+        "restartPending",
+        "host",
+        "providers",
+        "tasks",
+        "repositories"
+      ],
+      "additionalProperties": false,
+      "description": "rex is the Rex session id, empty without a session. repositories is null when the workspace folder does not exist."
+    },
+    "listing": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/projectStatus"
+          }
+        },
+        "unregistered": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "path"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "projects",
+        "unregistered"
+      ],
+      "additionalProperties": false
+    },
+    "digest": {
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "hours": {
+          "type": "integer"
+        },
+        "to": {
+          "type": "string"
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "commits": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "repo": {
+                      "type": "string"
+                    },
+                    "rev": {
+                      "type": "string"
+                    },
+                    "subject": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repo",
+                    "rev",
+                    "subject"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "actions": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string"
+                    },
+                    "what": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string"
+                    },
+                    "failed": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "kind",
+                    "what",
+                    "command",
+                    "failed"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "name",
+              "commits",
+              "actions"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "host",
+        "hours",
+        "to",
+        "projects"
+      ],
+      "additionalProperties": false
+    },
+    "doctor": {
+      "type": "object",
+      "properties": {
+        "problems": {
+          "type": "integer"
+        },
+        "projects": {
+          "type": "integer"
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "scope": {
+                "enum": [
+                  "project",
+                  "host"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "scope",
+              "name",
+              "problems"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "problems",
+        "projects",
+        "blocks"
+      ],
+      "additionalProperties": false,
+      "description": "Problems above zero also exit 1."
+    },
+    "watch": {
+      "type": "object",
+      "properties": {
+        "dryRun": {
+          "type": "boolean"
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "dryRun",
+        "lines"
+      ],
+      "additionalProperties": false
+    },
+    "todo": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "question",
+                  "request"
+                ]
+              },
+              "created": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "chain": {
+                "type": "string"
+              },
+              "request": {
+                "type": "string"
+              },
+              "overdue": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "created",
+              "project",
+              "text",
+              "overdue"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "todoAll": {
+      "type": "object",
+      "properties": {
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project",
+              "text"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "questions",
+        "jobs"
+      ],
+      "additionalProperties": false
+    },
+    "schedule": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "added": {
+          "type": "string"
+        },
+        "lastRun": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "project",
+        "when",
+        "text",
+        "added"
+      ],
+      "additionalProperties": false
+    },
+    "schedules": {
+      "type": "object",
+      "properties": {
+        "schedules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/schedule"
+          }
+        }
+      },
+      "required": [
+        "schedules"
+      ],
+      "additionalProperties": false
+    },
+    "scheduleChanged": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "jobQueued": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "worker": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "reach": {
+          "enum": [
+            "online",
+            "offline",
+            "refused"
+          ]
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "worker",
+        "project",
+        "repo",
+        "commit",
+        "dirty",
+        "reach"
+      ],
+      "additionalProperties": false
+    },
+    "job": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "repo": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fetch": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "path": {
+          "type": "string"
+        },
+        "worker": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "fetching",
+            "delivering",
+            "done",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "created": {
+          "type": "string"
+        },
+        "started": {
+          "type": "string"
+        },
+        "finished": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer"
+        },
+        "exit": {
+          "type": "integer"
+        },
+        "note": {
+          "type": "string"
+        },
+        "fetches": {
+          "type": "integer"
+        },
+        "refusal": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string"
+        },
+        "delivery": {
+          "type": "string"
+        },
+        "undelivered": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "project",
+        "repo",
+        "worker",
+        "status",
+        "created",
+        "attempts"
+      ],
+      "additionalProperties": false
+    },
+    "jobs": {
+      "type": "object",
+      "properties": {
+        "jobs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/job"
+          }
+        }
+      },
+      "required": [
+        "jobs"
+      ],
+      "additionalProperties": false
+    },
+    "sent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "inReplyTo": {
+          "type": "string"
+        },
+        "outcome": {
+          "enum": [
+            "done",
+            "needs-jan"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "from",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "taskOpened": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "ticket": {
+          "type": "string"
+        },
+        "wait": {
+          "type": "boolean"
+        },
+        "model": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "wait"
+      ],
+      "additionalProperties": false
+    },
+    "taskChanged": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "action": {
+          "enum": [
+            "ticket",
+            "close",
+            "restart",
+            "finalize"
+          ]
+        },
+        "ticket": {
+          "type": "string"
+        },
+        "foldTo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "action"
+      ],
+      "additionalProperties": false,
+      "description": "The task's folder is always retained."
+    },
+    "taskStatus": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "open",
+            "closing",
+            "closed"
+          ]
+        },
+        "ticket": {
+          "type": "string"
+        },
+        "running": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "status",
+        "ticket",
+        "running",
+        "host"
+      ],
+      "additionalProperties": false,
+      "description": "ticket is empty when none is attached."
+    },
+    "tasks": {
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/taskStatus"
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "taskSent": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "steer": {
+          "type": "boolean"
+        },
+        "restarted": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/taskChanged"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "steer",
+        "restarted"
+      ],
+      "additionalProperties": false
+    },
+    "ticketShown": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "task": {
+          "type": "string"
+        },
+        "restarted": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/taskChanged"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "opened": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/taskOpened"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "project",
+        "task",
+        "restarted",
+        "opened"
+      ],
+      "additionalProperties": false
+    },
+    "projectOpened": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "scratchPromoted": {
+      "type": "object",
+      "properties": {
+        "task": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        },
+        "request": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "project",
+        "to",
+        "request"
+      ],
+      "additionalProperties": false
+    },
+    "up": {
+      "type": "object",
+      "properties": {
+        "opened": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "failed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "code": {
+                "enum": [
+                  "usage",
+                  "invalid",
+                  "unknown_project",
+                  "not_found",
+                  "conflict",
+                  "archived",
+                  "limit",
+                  "refused",
+                  "failed",
+                  "action_conflict",
+                  "in_progress",
+                  "uncertain",
+                  "unrecorded"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project",
+              "code",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "opened",
+        "failed"
+      ],
+      "additionalProperties": false
+    },
+    "restart": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tasks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "project",
+              "task"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "projects",
+        "tasks"
+      ],
+      "additionalProperties": false
+    },
+    "adopted": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "dirty": {
+          "type": "boolean"
+        },
+        "repositories": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/repository"
+          }
+        }
+      },
+      "required": [
+        "project",
+        "dirty",
+        "repositories"
+      ],
+      "additionalProperties": false
+    },
+    "archived": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project"
+      ],
+      "additionalProperties": false
+    },
+    "registered": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": "string"
+        },
+        "member": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "project",
+        "member"
+      ],
+      "additionalProperties": false
+    },
+    "pairing": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "expires": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "code",
+        "expires"
+      ],
+      "additionalProperties": false
+    },
+    "revoked": {
+      "type": "object",
+      "properties": {
+        "revoked": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "revoked"
+      ],
+      "additionalProperties": false
+    },
+    "devices": {
+      "type": "object",
+      "properties": {
+        "devices": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "created": {
+                "type": "string"
+              },
+              "expires": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "created",
+              "expires"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "devices"
+      ],
+      "additionalProperties": false
+    },
+    "receipt": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "actionId",
+        "op",
+        "targets",
+        "outcome"
+      ],
+      "description": "What an action did as it is stored: validated targets, an outcome, a stable code and an allowlist of identifiers and flags from the result, never message text.",
+      "properties": {
+        "actionId": {
+          "type": "string",
+          "pattern": "^[0-7][0-9A-HJKMNP-TV-Z]{25}$",
+          "description": "The action id the receipt belongs to."
+        },
+        "op": {
+          "type": "string"
+        },
+        "targets": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "project": {
+                "type": "string"
+              },
+              "task": {
+                "type": "string"
+              },
+              "job": {
+                "type": "string"
+              },
+              "schedule": {
+                "type": "string"
+              },
+              "worker": {
+                "type": "string"
+              }
+            }
+          }
+        },
+        "outcome": {
+          "enum": [
+            "done",
+            "failed",
+            "refused",
+            "uncertain"
+          ],
+          "description": "A mutation's outcome. failed may have changed part of its state, refused ran nothing, uncertain started and never finished, so it is not run again."
+        },
+        "code": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "object",
+          "additionalProperties": {
+            "type": [
+              "string",
+              "boolean",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "truncated": {
+          "type": "boolean",
+          "description": "The receipt lost its fields to the 16 KiB record cap."
+        }
+      }
+    }
+  },
+  "mutations": {
+    "description": "Command ids that take --action-id. With it they report actionId and outcome, without it they run as plain commands with neither.",
+    "enum": [
+      "adopt",
+      "archive",
+      "ask",
+      "job.cancel",
+      "job.run",
+      "open",
+      "register",
+      "reply",
+      "restart",
+      "schedule.add",
+      "schedule.rm",
+      "scratch.fold",
+      "scratch.new",
+      "scratch.open",
+      "scratch.promote",
+      "scratch.restart",
+      "task.close",
+      "task.finalize",
+      "task.new",
+      "task.restart",
+      "task.send",
+      "task.ticket",
+      "ticket",
+      "up"
+    ]
+  }
+}

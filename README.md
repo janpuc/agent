@@ -108,6 +108,28 @@ operator carries `--needs-jan` and appears in `agent todo`.
 }
 ```
 
+## Cockpit fixture preview
+
+`agent ui --fixtures --port 8791` serves a synthetic, read-only workspace at
+[127.0.0.1:8791](http://127.0.0.1:8791). It does not read the registry, sessions,
+project files or Rex. Drafts and example receipts never send anything. The CLI
+does not accept a public bind address.
+
+From the platform workspace root, `mise run cockpit-build` builds the web assets
+and the Go binary. In a standalone checkout with Node 26.13.1 and Go installed,
+run these commands from the repository root:
+
+```sh
+(cd internal/ui/web && npm ci --ignore-scripts --no-audit --no-fund && npm run check && npm run build)
+go build -o ./agent ./cmd/agent
+./agent ui --fixtures --port 8791
+```
+
+Go-only builds still compile. Without the web build, `agent ui --fixtures` prints
+the build hint and serves the fixture API, but not the browser shell. The read
+contract is in [OpenAPI](internal/ui/api/openapi.yaml). The embedded fonts are
+licensed under the SIL Open Font License, included with the browser assets.
+
 ## Tests
 
 The suite needs Go and Git. Every other tool it meets (Rex, Pi, mise, ssh, chezmoi) is a stub.

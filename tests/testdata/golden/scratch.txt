@@ -1,0 +1,82 @@
+$ agent scratch new --slug tidy 'Tidy the notes'
+exit 0
+--- stdout
+workbench: task tidy opened
+
+$ agent scratch --slug short 'Short form'
+exit 0
+--- stdout
+workbench: task short opened
+
+$ agent scratch 'Generated id'
+exit 0
+--- stdout
+workbench: task s-<MINUTE> opened
+
+$ agent scratch new ' '
+exit 1
+--- stderr
+agent: A task needs a brief
+
+$ agent scratch ls
+exit 0
+--- stdout
+workbench s-<MINUTE> status=open ticket=none pi=no host=hub
+workbench short status=open ticket=none pi=no host=hub
+workbench tidy status=open ticket=none pi=no host=hub
+
+$ agent scratch restart tidy
+exit 0
+--- stdout
+workbench: task tidy restart, folder retained
+
+$ agent scratch fold tidy workbench
+exit 1
+--- stderr
+agent: Cannot fold a scratch task into the scratch project
+
+$ agent scratch fold tidy nobody
+exit 1
+--- stderr
+agent: Unknown project: nobody
+
+$ agent scratch fold tidy garden
+exit 0
+--- stdout
+workbench: task tidy close, folder retained
+
+$ agent scratch fold tidy admin
+exit 1
+--- stderr
+agent: tidy: foldTo is already garden
+
+$ agent scratch promote short orchard
+exit 0
+--- stdout
+<ID1>
+
+$ agent scratch promote short garden
+exit 1
+--- stderr
+agent: garden: already registered
+
+$ agent scratch promote short Bad/Name
+exit 1
+--- stderr
+agent: Invalid project name: Bad/Name
+
+$ agent scratch promote nobody orchard
+exit 1
+--- stderr
+agent: open $HOME/Projects/workbench/.agent/tasks/nobody/meta.json: no such file or directory
+
+$ agent scratch
+exit 0
+
+$ agent scratch ls
+exit 0
+--- stdout
+workbench s-<MINUTE> status=open ticket=none pi=no host=hub
+workbench short status=open ticket=none pi=no host=hub
+workbench tidy status=closing ticket=none pi=no host=hub
+

@@ -170,7 +170,8 @@ func Load(home string) ([]Schedule, error) {
 	}
 	var schedules []Schedule
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".json") {
+		// Hidden entries are temp files or editor leftovers, never schedules.
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasSuffix(entry.Name(), ".json") {
 			continue
 		}
 		path := filepath.Join(Dir(home), entry.Name())
@@ -201,6 +202,16 @@ func Save(home string, s Schedule) error {
 }
 
 // Remove deletes one schedule.
+// Find reads one schedule without changing it.
+func Find(home, name string) (Schedule, error) {
+	var s Schedule
+	data, err := os.ReadFile(Path(home, name))
+	if err != nil {
+		return s, err
+	}
+	return s, json.Unmarshal(data, &s)
+}
+
 func Remove(home, name string) error {
 	err := os.Remove(Path(home, name))
 	if errors.Is(err, os.ErrNotExist) {

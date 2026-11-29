@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/janpuc/agent/internal/registry"
@@ -273,8 +274,56 @@ func RegisterRepository(folder, project, name, url string) error {
 	return err
 }
 
+// Repository is the state of one repository in a workspace. Missing members have only their name
+// and whether they are local-only. Ahead is nil when the branch has no upstream.
+type Repository struct {
+	Name         string `json:"name"`
+	Missing      bool   `json:"missing"`
+	LocalOnly    bool   `json:"localOnly"`
+	Unregistered bool   `json:"unregistered"`
+	Branch       string `json:"branch,omitempty"`
+	Dirty        bool   `json:"dirty"`
+	Ahead        *int   `json:"ahead"`
+}
+
+// String is the repository as agent ls and adopt show it.
+func (r Repository) String() string {
+	if r.Missing {
+		suffix := ""
+		if r.LocalOnly {
+			suffix = "-local-only"
+		}
+		return fmt.Sprintf("%s:missing%s", r.Name, suffix)
+	}
+	label, clean, ahead := r.Name+":", "no", "unknown"
+	if r.Unregistered {
+		label += "unregistered,"
+	}
+	if r.Dirty {
+		clean = "yes"
+	}
+	if r.Ahead != nil {
+		ahead = strconv.Itoa(*r.Ahead)
+	}
+	return fmt.Sprintf("%sbranch=%s,dirty=%s,ahead=%s", label, r.Branch, clean, ahead)
+}
+
 // RepositoryStatus describes every repository in the workspace, one line each.
 func RepositoryStatus(folder string) ([]string, error) {
+	repositories, err := Repositories(folder)
+	if err != nil {
+		return nil, err
+	}
+	var statuses []string
+	for _, repository := range repositories {
+		statuses = append(statuses, repository.String())
+	}
+	return statuses, nil
+}
+
+// Repositories is the state of every repository in the workspace: its members, then the
+// repositories that were never registered as members.
+func Repositories(folder string) ([]Repository, error) {
 	registered, err := Members(folder)
 	if err != nil {
 		return nil, err
@@ -298,18 +347,14 @@ func RepositoryStatus(folder string) ([]string, error) {
 		}
 		registered = append(registered, Member{Name: name, Path: name, Unregistered: true})
 	}
-	var statuses []string
+	repositories := []Repository{}
 	for _, member := range registered {
 		target, err := MemberPath(folder, member.Path)
 		if err != nil {
 			return nil, err
 		}
 		if _, err := os.Stat(target); err != nil {
-			suffix := ""
-			if member.LocalOnly {
-				suffix = "-local-only"
-			}
-			statuses = append(statuses, fmt.Sprintf("%s:missing%s", member.Name, suffix))
+			repositories = append(repositories, Repository{Name: member.Name, Missing: true, LocalOnly: member.LocalOnly})
 			continue
 		}
 		if err := RequireGitRoot(target); err != nil {
@@ -319,23 +364,23 @@ func RepositoryStatus(folder string) ([]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		branch, ahead := "detached", "unknown"
+		repository := Repository{Name: member.Name, LocalOnly: member.LocalOnly, Unregistered: member.Unregistered,
+			Branch: "detached", Dirty: dirty != ""}
 		if name, err := Git(target, "symbolic-ref", "-q", "--short", "HEAD"); err == nil {
-			branch = name
+			repository.Branch = name
 		}
 		if _, err := Git(target, "rev-parse", "--verify", "@{upstream}"); err == nil {
-			if ahead, err = Git(target, "rev-list", "--count", "@{upstream}..HEAD"); err != nil {
+			count, err := Git(target, "rev-list", "--count", "@{upstream}..HEAD")
+			if err != nil {
 				return nil, err
 			}
+			ahead, err := strconv.Atoi(strings.TrimSpace(count))
+			if err != nil {
+				return nil, fmt.Errorf("%s: ahead count %q: %w", member.Name, count, err)
+			}
+			repository.Ahead = &ahead
 		}
-		label, clean := member.Name+":", "no"
-		if member.Unregistered {
-			label += "unregistered,"
-		}
-		if dirty != "" {
-			clean = "yes"
-		}
-		statuses = append(statuses, fmt.Sprintf("%sbranch=%s,dirty=%s,ahead=%s", label, branch, clean, ahead))
+		repositories = append(repositories, repository)
 	}
-	return statuses, nil
+	return repositories, nil
 }

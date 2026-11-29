@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 )
 
 // call is one logged stub invocation.
@@ -29,6 +30,9 @@ var stubs = map[string]func() int{
 	"mise":    miseStub,
 	"ssh":     sshStub,
 	"chezmoi": func() int { logCall(""); return 0 },
+	// Doctor asks systemd about the host timers. Every timer is active here, so its report does
+	// not depend on the machine running the tests.
+	"systemctl": func() int { fmt.Println("active"); return 0 },
 }
 
 func testDir() string { return os.Getenv("AGENT_TEST_DIR") }
@@ -249,6 +253,10 @@ func flag(args []string, name string) string {
 
 func rexStub() int {
 	logCall("")
+	// A test that kills agent in the middle of an operation makes Rex hang until it does.
+	if _, err := os.Stat(filepath.Join(testDir(), "rex-hang")); err == nil {
+		time.Sleep(time.Minute)
+	}
 	args := os.Args[1:]
 	state := loadRex()
 	defer state.save()

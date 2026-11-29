@@ -1,0 +1,481 @@
+$ agent 
+exit 0
+--- stdout
+agent: project agents, dispatched over SSH from a client
+
+Projects
+  ls                    List projects and status                 agent ls
+  <project> | open       Open or start a project                  agent open home
+  up                    Start every active project               agent up
+  restart <project>|all Reload running agents on their sessions  agent restart all
+  adopt <project>       Record an existing workspace             agent adopt home
+  archive <project>     Stop a project and retain all files      agent archive home
+
+Requests
+  ask <project> <text>   Ask the system's owner                   agent ask kubernetes "Raise the pod memory limit"
+  reply <project> <id> <text>  Reply from the receiving project    agent reply home <id> "Verified"
+  reply <project> <id> <text> --needs-jan  Ask the operator          agent reply kubernetes <id> "Needs a key" --needs-jan
+
+Jobs on workers, machines that are on only when Jan wants (a worker that is off is normal: the job waits)
+  job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]  agent job run hermes caption-slate --fetch build -- ./scripts/build.sh
+  job ls                List jobs and status                     agent job ls
+  job cancel <id>       Cancel a queued job                      agent job cancel <id>
+
+Overview
+  todo                  What waits on the operator, oldest first   agent todo
+  todo --all            Every STATE.md question and waiting job     agent todo --all
+  watch                 Start dead runners, continue stalled turns  agent watch --dry-run
+  digest [hours]        Commits, pushes, merges, deploys, overrides  agent digest 48
+  doctor [project]      Lint notes, recovery and the host             agent doctor
+
+Schedule, run by agent watch every 10 minutes
+  schedule add <name> <project> <when> <text>  Ask a project on a timer  agent schedule add audit dotfiles "daily 09:00" "Check the alerts"
+  schedule ls           List schedules and the slot each last ran  agent schedule ls
+  schedule rm <name>    Delete a schedule                          agent schedule rm audit
+  <when> is daily HH:MM, weekly mon HH:MM or every Nh, in Europe/Warsaw time.
+
+Preview
+  ui --fixtures [--port 8791]  Read-only cockpit on loopback    agent ui --fixtures
+
+Tasks
+  task new [project] <TICKET|--slug slug> <brief>  Open a task      agent task new home --slug audit "Audit speakers"
+  task new [project] --wait <TICKET|--slug slug>  Open, paste brief  agent task new home --wait HA-124
+  task new [project] --model <provider/id[:level]> ...  Other model  agent task new home --model antigravity/gemini-4-neon:high --slug try "Try it"
+  <TICKET>              Show its task, or open it with --wait       agent HA-125
+  task ls [project]     List tasks and status                    agent task ls
+  task send [project] <id> <message>  Message a task session  agent task send home audit "Check the bridge too"
+  task send --steer [project] <id> <message>  Reach a busy task now  agent task send --steer home audit "Stop, wrong file"
+  task ticket [project] <slug> <TICKET>  Attach a ticket            agent task ticket home audit HA-123
+  task close [project] <id>    Request a result and knowledge fold agent task close home audit
+  task restart [project] <id>  Resume the same task session        agent task restart home audit
+
+Scratch
+  scratch [new] [--slug slug] <brief>  Open free-standing work  agent scratch --slug tidy "Tidy notes"
+  scratch ls            List the scratch project's tasks          agent scratch ls
+  scratch fold <id> <project>  Fold a scratch task into a project agent scratch fold tidy home
+  scratch promote <id> <new-project>  Ask for a new project      agent scratch promote tidy garden
+  scratch restart <id>  Resume the same scratch task session    agent scratch restart tidy
+
+Inside a project, task commands may omit the project. Close never deletes files.
+agent --json <command> prints one JSON document per cli.schema.json, with the same exit code.
+Pi commands: /rotate checkpoints a project, /inbox lists requests, /reload reloads Pi.
+
+$ agent --help
+exit 0
+--- stdout
+agent: project agents, dispatched over SSH from a client
+
+Projects
+  ls                    List projects and status                 agent ls
+  <project> | open       Open or start a project                  agent open home
+  up                    Start every active project               agent up
+  restart <project>|all Reload running agents on their sessions  agent restart all
+  adopt <project>       Record an existing workspace             agent adopt home
+  archive <project>     Stop a project and retain all files      agent archive home
+
+Requests
+  ask <project> <text>   Ask the system's owner                   agent ask kubernetes "Raise the pod memory limit"
+  reply <project> <id> <text>  Reply from the receiving project    agent reply home <id> "Verified"
+  reply <project> <id> <text> --needs-jan  Ask the operator          agent reply kubernetes <id> "Needs a key" --needs-jan
+
+Jobs on workers, machines that are on only when Jan wants (a worker that is off is normal: the job waits)
+  job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]  agent job run hermes caption-slate --fetch build -- ./scripts/build.sh
+  job ls                List jobs and status                     agent job ls
+  job cancel <id>       Cancel a queued job                      agent job cancel <id>
+
+Overview
+  todo                  What waits on the operator, oldest first   agent todo
+  todo --all            Every STATE.md question and waiting job     agent todo --all
+  watch                 Start dead runners, continue stalled turns  agent watch --dry-run
+  digest [hours]        Commits, pushes, merges, deploys, overrides  agent digest 48
+  doctor [project]      Lint notes, recovery and the host             agent doctor
+
+Schedule, run by agent watch every 10 minutes
+  schedule add <name> <project> <when> <text>  Ask a project on a timer  agent schedule add audit dotfiles "daily 09:00" "Check the alerts"
+  schedule ls           List schedules and the slot each last ran  agent schedule ls
+  schedule rm <name>    Delete a schedule                          agent schedule rm audit
+  <when> is daily HH:MM, weekly mon HH:MM or every Nh, in Europe/Warsaw time.
+
+Preview
+  ui --fixtures [--port 8791]  Read-only cockpit on loopback    agent ui --fixtures
+
+Tasks
+  task new [project] <TICKET|--slug slug> <brief>  Open a task      agent task new home --slug audit "Audit speakers"
+  task new [project] --wait <TICKET|--slug slug>  Open, paste brief  agent task new home --wait HA-124
+  task new [project] --model <provider/id[:level]> ...  Other model  agent task new home --model antigravity/gemini-4-neon:high --slug try "Try it"
+  <TICKET>              Show its task, or open it with --wait       agent HA-125
+  task ls [project]     List tasks and status                    agent task ls
+  task send [project] <id> <message>  Message a task session  agent task send home audit "Check the bridge too"
+  task send --steer [project] <id> <message>  Reach a busy task now  agent task send --steer home audit "Stop, wrong file"
+  task ticket [project] <slug> <TICKET>  Attach a ticket            agent task ticket home audit HA-123
+  task close [project] <id>    Request a result and knowledge fold agent task close home audit
+  task restart [project] <id>  Resume the same task session        agent task restart home audit
+
+Scratch
+  scratch [new] [--slug slug] <brief>  Open free-standing work  agent scratch --slug tidy "Tidy notes"
+  scratch ls            List the scratch project's tasks          agent scratch ls
+  scratch fold <id> <project>  Fold a scratch task into a project agent scratch fold tidy home
+  scratch promote <id> <new-project>  Ask for a new project      agent scratch promote tidy garden
+  scratch restart <id>  Resume the same scratch task session    agent scratch restart tidy
+
+Inside a project, task commands may omit the project. Close never deletes files.
+agent --json <command> prints one JSON document per cli.schema.json, with the same exit code.
+Pi commands: /rotate checkpoints a project, /inbox lists requests, /reload reloads Pi.
+
+$ agent task
+exit 0
+--- stdout
+agent: project agents, dispatched over SSH from a client
+
+Projects
+  ls                    List projects and status                 agent ls
+  <project> | open       Open or start a project                  agent open home
+  up                    Start every active project               agent up
+  restart <project>|all Reload running agents on their sessions  agent restart all
+  adopt <project>       Record an existing workspace             agent adopt home
+  archive <project>     Stop a project and retain all files      agent archive home
+
+Requests
+  ask <project> <text>   Ask the system's owner                   agent ask kubernetes "Raise the pod memory limit"
+  reply <project> <id> <text>  Reply from the receiving project    agent reply home <id> "Verified"
+  reply <project> <id> <text> --needs-jan  Ask the operator          agent reply kubernetes <id> "Needs a key" --needs-jan
+
+Jobs on workers, machines that are on only when Jan wants (a worker that is off is normal: the job waits)
+  job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]  agent job run hermes caption-slate --fetch build -- ./scripts/build.sh
+  job ls                List jobs and status                     agent job ls
+  job cancel <id>       Cancel a queued job                      agent job cancel <id>
+
+Overview
+  todo                  What waits on the operator, oldest first   agent todo
+  todo --all            Every STATE.md question and waiting job     agent todo --all
+  watch                 Start dead runners, continue stalled turns  agent watch --dry-run
+  digest [hours]        Commits, pushes, merges, deploys, overrides  agent digest 48
+  doctor [project]      Lint notes, recovery and the host             agent doctor
+
+Schedule, run by agent watch every 10 minutes
+  schedule add <name> <project> <when> <text>  Ask a project on a timer  agent schedule add audit dotfiles "daily 09:00" "Check the alerts"
+  schedule ls           List schedules and the slot each last ran  agent schedule ls
+  schedule rm <name>    Delete a schedule                          agent schedule rm audit
+  <when> is daily HH:MM, weekly mon HH:MM or every Nh, in Europe/Warsaw time.
+
+Preview
+  ui --fixtures [--port 8791]  Read-only cockpit on loopback    agent ui --fixtures
+
+Tasks
+  task new [project] <TICKET|--slug slug> <brief>  Open a task      agent task new home --slug audit "Audit speakers"
+  task new [project] --wait <TICKET|--slug slug>  Open, paste brief  agent task new home --wait HA-124
+  task new [project] --model <provider/id[:level]> ...  Other model  agent task new home --model antigravity/gemini-4-neon:high --slug try "Try it"
+  <TICKET>              Show its task, or open it with --wait       agent HA-125
+  task ls [project]     List tasks and status                    agent task ls
+  task send [project] <id> <message>  Message a task session  agent task send home audit "Check the bridge too"
+  task send --steer [project] <id> <message>  Reach a busy task now  agent task send --steer home audit "Stop, wrong file"
+  task ticket [project] <slug> <TICKET>  Attach a ticket            agent task ticket home audit HA-123
+  task close [project] <id>    Request a result and knowledge fold agent task close home audit
+  task restart [project] <id>  Resume the same task session        agent task restart home audit
+
+Scratch
+  scratch [new] [--slug slug] <brief>  Open free-standing work  agent scratch --slug tidy "Tidy notes"
+  scratch ls            List the scratch project's tasks          agent scratch ls
+  scratch fold <id> <project>  Fold a scratch task into a project agent scratch fold tidy home
+  scratch promote <id> <new-project>  Ask for a new project      agent scratch promote tidy garden
+  scratch restart <id>  Resume the same scratch task session    agent scratch restart tidy
+
+Inside a project, task commands may omit the project. Close never deletes files.
+agent --json <command> prints one JSON document per cli.schema.json, with the same exit code.
+Pi commands: /rotate checkpoints a project, /inbox lists requests, /reload reloads Pi.
+
+$ agent task --help
+exit 0
+--- stdout
+agent: project agents, dispatched over SSH from a client
+
+Projects
+  ls                    List projects and status                 agent ls
+  <project> | open       Open or start a project                  agent open home
+  up                    Start every active project               agent up
+  restart <project>|all Reload running agents on their sessions  agent restart all
+  adopt <project>       Record an existing workspace             agent adopt home
+  archive <project>     Stop a project and retain all files      agent archive home
+
+Requests
+  ask <project> <text>   Ask the system's owner                   agent ask kubernetes "Raise the pod memory limit"
+  reply <project> <id> <text>  Reply from the receiving project    agent reply home <id> "Verified"
+  reply <project> <id> <text> --needs-jan  Ask the operator          agent reply kubernetes <id> "Needs a key" --needs-jan
+
+Jobs on workers, machines that are on only when Jan wants (a worker that is off is normal: the job waits)
+  job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]  agent job run hermes caption-slate --fetch build -- ./scripts/build.sh
+  job ls                List jobs and status                     agent job ls
+  job cancel <id>       Cancel a queued job                      agent job cancel <id>
+
+Overview
+  todo                  What waits on the operator, oldest first   agent todo
+  todo --all            Every STATE.md question and waiting job     agent todo --all
+  watch                 Start dead runners, continue stalled turns  agent watch --dry-run
+  digest [hours]        Commits, pushes, merges, deploys, overrides  agent digest 48
+  doctor [project]      Lint notes, recovery and the host             agent doctor
+
+Schedule, run by agent watch every 10 minutes
+  schedule add <name> <project> <when> <text>  Ask a project on a timer  agent schedule add audit dotfiles "daily 09:00" "Check the alerts"
+  schedule ls           List schedules and the slot each last ran  agent schedule ls
+  schedule rm <name>    Delete a schedule                          agent schedule rm audit
+  <when> is daily HH:MM, weekly mon HH:MM or every Nh, in Europe/Warsaw time.
+
+Preview
+  ui --fixtures [--port 8791]  Read-only cockpit on loopback    agent ui --fixtures
+
+Tasks
+  task new [project] <TICKET|--slug slug> <brief>  Open a task      agent task new home --slug audit "Audit speakers"
+  task new [project] --wait <TICKET|--slug slug>  Open, paste brief  agent task new home --wait HA-124
+  task new [project] --model <provider/id[:level]> ...  Other model  agent task new home --model antigravity/gemini-4-neon:high --slug try "Try it"
+  <TICKET>              Show its task, or open it with --wait       agent HA-125
+  task ls [project]     List tasks and status                    agent task ls
+  task send [project] <id> <message>  Message a task session  agent task send home audit "Check the bridge too"
+  task send --steer [project] <id> <message>  Reach a busy task now  agent task send --steer home audit "Stop, wrong file"
+  task ticket [project] <slug> <TICKET>  Attach a ticket            agent task ticket home audit HA-123
+  task close [project] <id>    Request a result and knowledge fold agent task close home audit
+  task restart [project] <id>  Resume the same task session        agent task restart home audit
+
+Scratch
+  scratch [new] [--slug slug] <brief>  Open free-standing work  agent scratch --slug tidy "Tidy notes"
+  scratch ls            List the scratch project's tasks          agent scratch ls
+  scratch fold <id> <project>  Fold a scratch task into a project agent scratch fold tidy home
+  scratch promote <id> <new-project>  Ask for a new project      agent scratch promote tidy garden
+  scratch restart <id>  Resume the same scratch task session    agent scratch restart tidy
+
+Inside a project, task commands may omit the project. Close never deletes files.
+agent --json <command> prints one JSON document per cli.schema.json, with the same exit code.
+Pi commands: /rotate checkpoints a project, /inbox lists requests, /reload reloads Pi.
+
+$ agent -x
+exit 1
+--- stderr
+agent: Usage: agent <registered-project>, or agent --help
+Run agent --help for all commands.
+
+$ agent todo extra
+exit 1
+--- stderr
+agent: usage: agent todo [--all]
+Run agent --help for all commands.
+
+$ agent ls extra
+exit 1
+--- stderr
+agent: usage: agent ls
+Run agent --help for all commands.
+
+$ agent digest x
+exit 1
+--- stderr
+agent: usage: agent digest [hours]
+Run agent --help for all commands.
+
+$ agent digest 1 2
+exit 1
+--- stderr
+agent: usage: agent digest [hours]
+Run agent --help for all commands.
+
+$ agent doctor a b
+exit 1
+--- stderr
+agent: usage: agent doctor [project]
+Run agent --help for all commands.
+
+$ agent doctor nobody
+exit 1
+--- stderr
+agent: Unknown project: nobody
+
+$ agent watch --now
+exit 1
+--- stderr
+agent: usage: agent watch [--dry-run]
+Run agent --help for all commands.
+
+$ agent namespace a b
+exit 1
+--- stderr
+agent: usage: agent namespace [directory]
+Run agent --help for all commands.
+
+$ agent schedule
+exit 1
+--- stderr
+agent: Usage: agent schedule add <name> <project> <when> <text>|ls|rm <name>
+Run agent --help for all commands.
+
+$ agent schedule frob
+exit 1
+--- stderr
+agent: Usage: agent schedule add <name> <project> <when> <text>|ls|rm <name>
+Run agent --help for all commands.
+
+$ agent job
+exit 1
+--- stderr
+agent: Usage: agent job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]...
+Run agent --help for all commands.
+
+$ agent job frob
+exit 1
+--- stderr
+agent: Usage: agent job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]...
+Run agent --help for all commands.
+
+$ agent job ls x
+exit 1
+--- stderr
+agent: Usage: agent job ls
+Run agent --help for all commands.
+
+$ agent job cancel
+exit 1
+--- stderr
+agent: Usage: agent job cancel <id>
+Run agent --help for all commands.
+
+$ agent ask garden
+exit 1
+--- stderr
+agent: Usage: agent ask <project> <text>
+Run agent --help for all commands.
+
+$ agent reply garden x
+exit 1
+--- stderr
+agent: Usage: agent reply <project> <id> <text> [--needs-jan]
+Run agent --help for all commands.
+
+$ agent task frob
+exit 1
+--- stderr
+agent: Unknown project: 
+
+$ agent task new garden
+exit 1
+--- stderr
+agent: Usage: agent task new [project] [--wait] [--model provider/id[:thinking]] <TICKET-ID|--slug slug> <brief>
+Run agent --help for all commands.
+
+$ agent task send garden x
+exit 1
+--- stderr
+agent: Usage: agent task send [--steer] [project] <id> <message>
+Run agent --help for all commands.
+
+$ agent task ticket garden x
+exit 1
+--- stderr
+agent: Usage: agent task ticket|close|restart [project] <id> [TICKET]
+Run agent --help for all commands.
+
+$ agent task close garden
+exit 1
+--- stderr
+agent: Usage: agent task ticket|close|restart [project] <id> [TICKET]
+Run agent --help for all commands.
+
+$ agent task ls nobody
+exit 1
+--- stderr
+agent: Unknown project: 
+
+$ agent scratch fold x
+exit 1
+--- stderr
+agent: Usage: agent scratch fold <id> <project>
+Run agent --help for all commands.
+
+$ agent scratch promote x
+exit 1
+--- stderr
+agent: Usage: agent scratch promote <id> <new-project>
+Run agent --help for all commands.
+
+$ agent scratch restart
+exit 1
+--- stderr
+agent: Usage: agent scratch restart <id>
+Run agent --help for all commands.
+
+$ agent scratch ls x
+exit 1
+--- stderr
+agent: Usage: agent scratch ls
+Run agent --help for all commands.
+
+$ agent scratch --frob a b c
+exit 1
+--- stderr
+agent: Usage: agent scratch [new [--slug slug] <brief>|ls|fold <id> <project>|promote <id> <new-project>|restart <id>]
+Run agent --help for all commands.
+
+$ agent scratch new --slug ../x b
+exit 1
+--- stderr
+agent: Usage: agent scratch new [--slug slug] <brief>
+Run agent --help for all commands.
+
+$ agent adopt
+exit 1
+--- stderr
+agent: Usage: agent adopt <registered-project>
+Run agent --help for all commands.
+
+$ agent archive nobody
+exit 1
+--- stderr
+agent: Usage: agent archive <registered-project>
+Run agent --help for all commands.
+
+$ agent restart
+exit 1
+--- stderr
+agent: Usage: agent restart <project>|all
+Run agent --help for all commands.
+
+$ agent restart nobody
+exit 1
+--- stderr
+agent: Unknown project: nobody
+
+$ agent open
+exit 1
+--- stderr
+agent: Usage: agent <registered-project>, or agent --help
+Run agent --help for all commands.
+
+$ agent nobody
+exit 1
+--- stderr
+agent: Unknown project: nobody
+
+$ agent --register garden
+exit 1
+--- stderr
+agent: Usage: agent --register <project> <member> [url]
+Run agent --help for all commands.
+
+$ agent --register nobody x
+exit 1
+--- stderr
+agent: Unknown project: nobody
+
+$ agent --launch open
+exit 1
+--- stderr
+agent: Usage: agent open <registered-project>
+Run agent --help for all commands.
+
+$ agent ui revoke
+exit 1
+--- stderr
+agent: Usage: agent ui revoke [--trust-own-group] <id|all>
+Run agent --help for all commands.
+
+$ agent ui devices
+exit 1
+--- stderr
+agent: state directory $HOME/.local/state/agents/ui: ancestor 001 is writable by group or others (see --trust-own-group)
+

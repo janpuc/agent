@@ -38,49 +38,75 @@ var (
 	timers = []string{"agent-watch.timer", "agent-jobs.timer"}
 )
 
-// block is one group of findings, a project's or the host's.
-type block struct {
-	title string
-	lines []string
+// Report is what one doctor pass found: a block per project with problems, then the host's own
+// block, with the totals the summary line shows.
+type Report struct {
+	Problems int     `json:"problems"`
+	Projects int     `json:"projects"`
+	Blocks   []Block `json:"blocks"`
 }
 
-// Run lints the active projects of this host and prints one block per project that has problems,
-// then the host's own block, then a one line summary. A project name limits the pass to it. It
-// returns the number of problems, which the command turns into its exit status.
-func Run(h project.Host, only string, out io.Writer) (int, error) {
+// Block is one group of findings, a project's or the host's. Scope is project or host.
+type Block struct {
+	Scope    string   `json:"scope"`
+	Name     string   `json:"name"`
+	Problems []string `json:"problems"`
+}
+
+// Check lints the active projects of this host, or only the named one, and the host itself.
+func Check(h project.Host, only string) (Report, error) {
+	report := Report{Blocks: []Block{}}
 	names, err := active(h, only)
 	if err != nil {
-		return 0, err
+		return report, err
 	}
 	mandatory := loadMandatory(h.Home)
-	var blocks []block
-	problems, projects := 0, 0
 	for _, name := range names {
 		lines := projectProblems(h, name, mandatory)
 		if len(lines) == 0 {
 			continue
 		}
-		blocks = append(blocks, block{title: name, lines: lines})
-		problems += len(lines)
-		projects++
+		report.Blocks = append(report.Blocks, Block{Scope: "project", Name: name, Problems: lines})
+		report.Problems += len(lines)
+		report.Projects++
 	}
 	if lines := hostProblems(h, mandatory); len(lines) > 0 {
-		blocks = append(blocks, block{title: "host " + h.Name, lines: lines})
-		problems += len(lines)
+		report.Blocks = append(report.Blocks, Block{Scope: "host", Name: h.Name, Problems: lines})
+		report.Problems += len(lines)
 	}
-	if problems == 0 {
+	return report, nil
+}
+
+// Run lints like Check and prints one block per project that has problems, then the host's own
+// block, then a one line summary. It returns the number of problems, which the command turns into
+// its exit status.
+func Run(h project.Host, only string, out io.Writer) (int, error) {
+	report, err := Check(h, only)
+	if err != nil {
+		return 0, err
+	}
+	Print(report, out)
+	return report.Problems, nil
+}
+
+// Print writes a report as text.
+func Print(report Report, out io.Writer) {
+	if report.Problems == 0 {
 		fmt.Fprintln(out, "ok")
-		return 0, nil
+		return
 	}
-	for _, b := range blocks {
-		fmt.Fprintln(out, b.title)
-		for _, line := range b.lines {
+	for _, b := range report.Blocks {
+		title := b.Name
+		if b.Scope == "host" {
+			title = "host " + b.Name
+		}
+		fmt.Fprintln(out, title)
+		for _, line := range b.Problems {
 			fmt.Fprintln(out, "  "+line)
 		}
 	}
-	fmt.Fprintf(out, "%d %s in %d %s\n", problems, plural(problems, "problem"),
-		projects, plural(projects, "project"))
-	return problems, nil
+	fmt.Fprintf(out, "%d %s in %d %s\n", report.Problems, plural(report.Problems, "problem"),
+		report.Projects, plural(report.Projects, "project"))
 }
 
 // active lists the projects to lint: every active project of this host, or the one named.

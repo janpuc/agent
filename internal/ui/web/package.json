@@ -1,0 +1,24 @@
+{
+  "name": "agent-cockpit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "26.13.1"
+  },
+  "scripts": {
+    "check": "svelte-check --tsconfig ./tsconfig.json && tsc -p tsconfig.node.json",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "marked": "18.3.0",
+    "svelte": "5.59.2"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.3.2",
+    "@types/node": "26.6.11",
+    "svelte-check": "4.7.8",
+    "typescript": "6.0.3",
+    "vite": "8.4.0"
+  }
+}

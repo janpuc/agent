@@ -1,0 +1,1371 @@
+openapi: 3.1.0
+info:
+  title: Agent cockpit
+  version: 1.0.0
+  description: 'Read models and event envelope for the cockpit. Phase 1 serves synthetic fixtures only.
+    Additive fields and unknown SSE event types must be tolerated. Fixture examples: fixtures/workspace.json.'
+servers:
+- url: /api/v1
+paths:
+  /snapshot:
+    get:
+      operationId: snapshot
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Snapshot'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}:
+    get:
+      operationId: project
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProjectDetail'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/tasks:
+    get:
+      operationId: tasks
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Task'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/requests:
+    get:
+      operationId: requests
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Request'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/schedules:
+    get:
+      operationId: schedules
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TimelineItem'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/usage:
+    get:
+      operationId: usage
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Usage'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/notes/{resourceId}:
+    get:
+      operationId: note
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      - name: resourceId
+        in: path
+        description: Allowlisted opaque resource identifier.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Note'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/files/{resourceId}:
+    get:
+      operationId: file
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      - name: resourceId
+        in: path
+        description: Allowlisted opaque resource identifier.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/File'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/diffs/{resourceId}:
+    get:
+      operationId: diff
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      - name: resourceId
+        in: path
+        description: Allowlisted opaque resource identifier.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Diff'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /projects/{id}/terminal-snapshot:
+    get:
+      operationId: terminalSnapshot
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Terminal'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /conversations/{id}/messages:
+    get:
+      operationId: messages
+      description: Chronological entries in one immutable conversation identity. beforeCursor is omitted
+        at the start. afterCursor resumes after the last returned entry. Older generations use distinct
+        IDs.
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      - name: before
+        in: query
+        description: Exclusive opaque cursor for older entries.
+        required: false
+        schema:
+          type: string
+      - name: after
+        in: query
+        description: Exclusive opaque cursor for newer entries. Mutually exclusive with before.
+        required: false
+        schema:
+          type: string
+      - name: limit
+        in: query
+        description: Limit a page of entries.
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 4
+      responses:
+        '200':
+          description: Read model
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Messages'
+        '400':
+          description: Invalid parameters
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No matching fixture resource
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      operationId: sendMessage
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Action'
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /events:
+    get:
+      operationId: events
+      description: Read-only SSE. Last-Event-ID takes precedence over cursor. IDs are epoch:sequence.
+        Replays retained hints, then heartbeats as comments. An invalid or expired cursor emits reset
+        at the current cursor. Hints never contain message bodies.
+      parameters:
+      - name: cursor
+        in: query
+        description: Initial cursor (usually from snapshot).
+        required: false
+        schema:
+          type: string
+      - name: Last-Event-ID
+        in: header
+        description: Browser reconnect cursor.
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: resource.changed, chat.appended and reset (data is an EventHint or an empty object)
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                id: fixture:3
+                event: chat.appended
+                data: {"kind":"conversation","id":"wb-t12","revision":"r1"}
+
+                : heartbeat
+
+        '403':
+          description: Not same-origin loopback
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          description: The local event stream limit is reached
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /pair:
+    post:
+      operationId: pair
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /devices/current/revoke:
+    post:
+      operationId: revokeCurrentDevice
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /tasks:
+    post:
+      operationId: openTask
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Action'
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /tasks/{id}/restart:
+    post:
+      operationId: restartTask
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Action'
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /tasks/{id}/close:
+    post:
+      operationId: closeTask
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Action'
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /tasks/{id}/ticket:
+    post:
+      operationId: ticketTask
+      description: Reserved for a later authenticated phase. Fixtures never accept writes.
+      parameters:
+      - name: id
+        in: path
+        description: Opaque stable identifier. Never interpreted as a path.
+        required: true
+        schema:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Action'
+      responses:
+        '405':
+          description: Fixture mode is read-only
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  schemas:
+    Status:
+      type: string
+      enum:
+      - working
+      - idle
+      - waiting
+      - blocked
+      - stopped
+      - unknown
+      - closing
+    AttentionKind:
+      type: string
+      enum:
+      - blocker
+      - decision
+      - ready
+    Capabilities:
+      type: object
+      required:
+      - read
+      - write
+      - terminalSnapshot
+      - terminalControl
+      properties:
+        read:
+          type: boolean
+        write:
+          type: boolean
+        terminalSnapshot:
+          type: boolean
+        terminalControl:
+          type: boolean
+    Project:
+      type: object
+      required:
+      - id
+      - title
+      - status
+      - summary
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        summary:
+          type: string
+        conversationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+    Attention:
+      type: object
+      required:
+      - id
+      - kind
+      - label
+      - title
+      - subtitle
+      - at
+      - projectId
+      - conversationId
+      - messageId
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        kind:
+          $ref: '#/components/schemas/AttentionKind'
+        label:
+          type: string
+        title:
+          type: string
+        subtitle:
+          type: string
+        at:
+          type: string
+          format: date-time
+        projectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        conversationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        messageId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+    TimelineItem:
+      type: object
+      required:
+      - id
+      - at
+      - title
+      - subtitle
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        at:
+          type: string
+          format: date-time
+        title:
+          type: string
+        subtitle:
+          type: string
+        kind:
+          $ref: '#/components/schemas/AttentionKind'
+        label:
+          type: string
+        sourceId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+    Today:
+      type: object
+      required:
+      - baselineAt
+      - changes
+      - upcoming
+      - completed
+      - coverage
+      properties:
+        baselineAt:
+          type: string
+          format: date-time
+        changes:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
+        upcoming:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
+        completed:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
+        coverage:
+          type: string
+    Snapshot:
+      type: object
+      required:
+      - mode
+      - capabilities
+      - observedAt
+      - eventCursor
+      - timeZone
+      - projects
+      - attention
+      - today
+      - notifications
+      properties:
+        mode:
+          type: string
+          enum:
+          - fixtures
+          - live
+        capabilities:
+          $ref: '#/components/schemas/Capabilities'
+        observedAt:
+          type: string
+          format: date-time
+        eventCursor:
+          type: string
+        timeZone:
+          type: string
+        projects:
+          type: array
+          items:
+            $ref: '#/components/schemas/Project'
+        attention:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attention'
+        today:
+          $ref: '#/components/schemas/Today'
+        notifications:
+          type: array
+          items:
+            $ref: '#/components/schemas/Attention'
+    Task:
+      type: object
+      required:
+      - id
+      - title
+      - status
+      - column
+      - summary
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        column:
+          type: string
+          enum:
+          - working
+          - needs-you
+          - closing
+          - closed
+        summary:
+          type: string
+        conversationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+    Request:
+      type: object
+      required:
+      - id
+      - kind
+      - status
+      - title
+      - summary
+      - at
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        kind:
+          type: string
+        status:
+          type: string
+        title:
+          type: string
+        summary:
+          type: string
+        at:
+          type: string
+          format: date-time
+    Note:
+      type: object
+      required:
+      - id
+      - title
+      - markdown
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        title:
+          type: string
+        markdown:
+          type: string
+    File:
+      type: object
+      required:
+      - id
+      - path
+      - content
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        path:
+          type: string
+        content:
+          type: string
+    DiffLine:
+      type: object
+      required:
+      - number
+      - kind
+      - text
+      properties:
+        number:
+          type: integer
+        kind:
+          type: string
+          enum:
+          - context
+          - add
+          - remove
+        text:
+          type: string
+    DiffFile:
+      type: object
+      required:
+      - path
+      - added
+      - removed
+      - lines
+      properties:
+        path:
+          type: string
+        added:
+          type: integer
+        removed:
+          type: integer
+        lines:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiffLine'
+    Diff:
+      type: object
+      required:
+      - id
+      - title
+      - turn
+      - revision
+      - at
+      - passed
+      - suites
+      - coverage
+      - repo
+      - files
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        title:
+          type: string
+        turn:
+          type: integer
+        revision:
+          type: string
+        at:
+          type: string
+          format: date-time
+        passed:
+          type: integer
+        suites:
+          type: integer
+        coverage:
+          type: string
+        repo:
+          type: object
+          required:
+          - title
+          - branch
+          - ahead
+          - summary
+          properties:
+            title:
+              type: string
+            branch:
+              type: string
+            ahead:
+              type: integer
+            summary:
+              type: string
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/DiffFile'
+    Pool:
+      type: object
+      required:
+      - name
+      - usedPercent
+      - window
+      - resetsAt
+      properties:
+        name:
+          type: string
+        usedPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        window:
+          type: string
+        resetsAt:
+          type: string
+          format: date-time
+    Usage:
+      type: object
+      required:
+      - observedAt
+      - contextPercent
+      - generation
+      - rotationDue
+      - pools
+      properties:
+        observedAt:
+          type: string
+          format: date-time
+        contextPercent:
+          type: integer
+          minimum: 0
+          maximum: 100
+        generation:
+          type: integer
+        rotationDue:
+          type: boolean
+        pools:
+          type: array
+          items:
+            $ref: '#/components/schemas/Pool'
+    Terminal:
+      type: object
+      required:
+      - sessionId
+      - conversationId
+      - capturedAt
+      - input
+      - lines
+      properties:
+        sessionId:
+          type: string
+        conversationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        capturedAt:
+          type: string
+          format: date-time
+        input:
+          const: false
+        lines:
+          type: array
+          items:
+            type: object
+            required:
+            - kind
+            - text
+            properties:
+              kind:
+                type: string
+                enum:
+                - prompt
+                - muted
+                - pass
+                - text
+              text:
+                type: string
+    ProjectDetail:
+      type: object
+      required:
+      - project
+      - observedAt
+      - taskLimit
+      - openTasks
+      - tasks
+      - requests
+      - notes
+      - files
+      - diffs
+      - schedules
+      properties:
+        project:
+          $ref: '#/components/schemas/Project'
+        observedAt:
+          type: string
+          format: date-time
+        taskLimit:
+          type: integer
+        openTasks:
+          type: integer
+        tasks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Task'
+        requests:
+          type: array
+          items:
+            $ref: '#/components/schemas/Request'
+        notes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Note'
+        files:
+          type: array
+          items:
+            $ref: '#/components/schemas/File'
+        diffs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Diff'
+        schedules:
+          type: array
+          items:
+            $ref: '#/components/schemas/TimelineItem'
+        usage:
+          $ref: '#/components/schemas/Usage'
+        terminal:
+          $ref: '#/components/schemas/Terminal'
+    Receipt:
+      type: object
+      required:
+      - id
+      - status
+      - at
+      - label
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        status:
+          type: string
+          enum:
+          - queued
+          - observed
+          - refused
+          - uncertain
+        at:
+          type: string
+          format: date-time
+        label:
+          type: string
+        messageId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+    Evidence:
+      type: object
+      required:
+      - title
+      - passed
+      - files
+      - durationMs
+      - diffId
+      - thinking
+      - subagents
+      - usage
+      properties:
+        title:
+          type: string
+        passed:
+          type: integer
+        files:
+          type: array
+          items:
+            type: string
+        durationMs:
+          type: integer
+        diffId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        thinking:
+          type: string
+        subagents:
+          type: string
+        usage:
+          type: object
+          required:
+          - model
+          - inputTokens
+          - outputTokens
+          properties:
+            model:
+              type: string
+            inputTokens:
+              type: integer
+            outputTokens:
+              type: integer
+    Decision:
+      type: object
+      required:
+      - title
+      - status
+      - consequence
+      - action
+      - source
+      - conversationId
+      - messageId
+      properties:
+        title:
+          type: string
+        status:
+          type: string
+        consequence:
+          type: string
+        action:
+          type: string
+        source:
+          type: string
+        conversationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        messageId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+    Message:
+      type: object
+      required:
+      - id
+      - at
+      - role
+      - markdown
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        at:
+          type: string
+          format: date-time
+        role:
+          type: string
+          enum:
+          - user
+          - assistant
+          - system
+        markdown:
+          type: string
+        heading:
+          type: string
+        surface:
+          type: string
+          enum:
+          - terminal
+        attachment:
+          type: object
+          required:
+          - name
+          - kind
+          properties:
+            name:
+              type: string
+            kind:
+              type: string
+              enum:
+              - status-strip
+        evidence:
+          $ref: '#/components/schemas/Evidence'
+        decision:
+          $ref: '#/components/schemas/Decision'
+        relatedTaskId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        note:
+          type: object
+          required:
+          - title
+          - body
+          properties:
+            title:
+              type: string
+            body:
+              type: string
+    Messages:
+      type: object
+      required:
+      - id
+      - projectId
+      - title
+      - status
+      - identity
+      - revision
+      - messages
+      - eventCursor
+      properties:
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        projectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        title:
+          type: string
+        status:
+          $ref: '#/components/schemas/Status'
+        identity:
+          oneOf:
+          - type: object
+            required:
+            - generation
+            properties:
+              generation:
+                type: integer
+                minimum: 1
+          - type: object
+            required:
+            - taskId
+            properties:
+              taskId:
+                type: string
+                pattern: ^[A-Za-z0-9_-]{1,64}$
+        revision:
+          type: string
+        model:
+          type: string
+        rotationDue:
+          type: boolean
+        firstUnreadId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        receipts:
+          type: array
+          items:
+            $ref: '#/components/schemas/Receipt'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+        eventCursor:
+          type: string
+        beforeCursor:
+          type: string
+        afterCursor:
+          type: string
+    EventHint:
+      type: object
+      required:
+      - kind
+      - id
+      - revision
+      properties:
+        kind:
+          type: string
+        id:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        revision:
+          type: string
+    Error:
+      type: object
+      required:
+      - error
+      properties:
+        error:
+          type: object
+          required:
+          - code
+          - message
+          properties:
+            code:
+              type: string
+              enum:
+              - bad_request
+              - forbidden
+              - not_found
+              - method_not_allowed
+              - too_many_requests
+            message:
+              type: string
+    Action:
+      type: object
+      required:
+      - clientActionId
+      - expectedRevision
+      properties:
+        clientActionId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        expectedRevision:
+          type: string
+        text:
+          type: string

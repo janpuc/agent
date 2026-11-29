@@ -1,0 +1,502 @@
+package view
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/janpuc/agent/internal/runner"
+)
+
+// Bounds for session reads.
+const (
+	maxLineBytes  = 1 << 20 // 1 MiB max line
+	maxStreamBytes = 4 << 20 // 4 MiB max gap for SSE catch-up
+	pageChunk     = 64 << 10 // 64 KiB per backwards read
+	pageSlack     = 40      // extra lines to cover non-message entries
+	defaultLimit  = 50
+	maxLimit      = 200
+	resultText    = 140
+	maxDetail     = 4096
+)
+
+// Conversation is the typed allowlist for one chat conversation.
+type Conversation struct {
+	ID            string    `json:"id"`
+	ProjectID     string    `json:"projectId"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	Model         string    `json:"model,omitempty"`
+	RotationDue   bool      `json:"rotationDue"`
+	FirstUnreadID string    `json:"firstUnreadId,omitempty"`
+}
+
+// MessagePage is a bounded page of messages from a conversation.
+type MessagePage struct {
+	ID            string    `json:"id"`
+	ProjectID     string    `json:"projectId"`
+	Title         string    `json:"title"`
+	Status        string    `json:"status"`
+	Model         string    `json:"model,omitempty"`
+	RotationDue   bool      `json:"rotationDue"`
+	FirstUnreadID string    `json:"firstUnreadId,omitempty"`
+	Messages      []Message `json:"messages"`
+	EventCursor   string    `json:"eventCursor"`
+	BeforeCursor  string    `json:"beforeCursor,omitempty"`
+	AfterCursor   string    `json:"afterCursor,omitempty"`
+	HasMore       bool      `json:"hasMore"`
+}
+
+// Message is the typed allowlist for one rendered chat entry. Unknown fields from the session
+// log are dropped.
+type Message struct {
+	ID        string `json:"id"`
+	Role      string `json:"role"`
+	Timestamp string `json:"timestamp"`
+	Parts     []Part `json:"parts"`
+}
+
+// Part is one piece of a message: text, thinking, toolCall or toolResult. A tool call keeps its
+// name only. Its arguments are never retained, because commands, paths and queries carry
+// content no pattern filter can make safe.
+type Part struct {
+	Type   string `json:"type"`
+	Text   string `json:"text,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Detail string `json:"detail,omitempty"`
+	Ok     *bool  `json:"ok,omitempty"`
+}
+
+// ChatReader reads messages from one Pi session JSONL file.
+type ChatReader struct {
+	Path string
+}
+
+// NewChatReader returns a reader for the newest session file of a project or task.
+func NewChatReader(home, cwd, project, task string) (*ChatReader, error) {
+	dir := runner.SessionDir(home, cwd)
+	session := project + "-"
+	if task != "" {
+		session = project + "-task-" + task
+	} else {
+		genDir := filepath.Join(cwd, ".agent")
+		if data, err := OpenRegularFile(filepath.Join(genDir, "generation"), 256); err == nil {
+			session += strings.TrimSpace(string(data))
+		} else {
+			session += "1"
+		}
+	}
+	file, err := runner.SessionFile(dir, session)
+	if err != nil {
+		return nil, err
+	}
+	if file == "" {
+		return nil, fmt.Errorf("no session file for %s", session)
+	}
+	return &ChatReader{Path: file}, nil
+}
+
+// ReadPage returns up to limit messages ending at before (byte offset), oldest first.
+// Returns the cursor of the oldest message, the byte offset after the newest line read,
+// and whether an older message exists.
+func (r *ChatReader) ReadPage(before int64, limit int) ([]Message, int64, int64, bool, error) {
+	if limit <= 0 {
+		limit = defaultLimit
+	}
+	if limit > maxLimit {
+		limit = maxLimit
+	}
+	messages := []Message{}
+	cursor := before
+	end := before
+	nextOffset := int64(0)
+	remaining := limit
+	for remaining > 0 {
+		lines, readEnd, err := tailLines(r.Path, end, remaining+pageSlack)
+		if err != nil {
+			return nil, 0, 0, false, err
+		}
+		if nextOffset == 0 && len(lines) > 0 {
+			nextOffset = lines[len(lines)-1].end
+		} else if nextOffset == 0 {
+			nextOffset = readEnd
+		}
+		if len(lines) == 0 {
+			break
+		}
+		for i := len(lines) - 1; i >= 0 && remaining > 0; i-- {
+			if msg, ok := parseMessage(lines[i].data, lines[i].offset); ok {
+				messages = append(messages, msg)
+				cursor = lines[i].offset
+				remaining--
+			}
+		}
+		end = lines[0].offset
+		if end <= 0 {
+			break
+		}
+	}
+	hasMore := false
+	if remaining == 0 {
+		hasMore, _ = olderMessage(r.Path, cursor)
+	}
+	// Reverse to chronological order.
+	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
+		messages[i], messages[j] = messages[j], messages[i]
+	}
+	return messages, cursor, nextOffset, hasMore, nil
+}
+
+// ReadNew reads new messages from offset to end of file. Returns the new messages and the
+// offset after the last complete line. If the file jumped or shrank, reset is true.
+func (r *ChatReader) ReadNew(offset int64) ([]Message, int64, bool, error) {
+	file, fileSize, err := openRegularHandle(r.Path)
+	if err != nil {
+		return nil, offset, false, err
+	}
+	defer file.Close()
+	if offset < 0 || offset > fileSize {
+		return nil, fileSize, true, nil
+	}
+	if offset == fileSize {
+		return nil, offset, false, nil
+	}
+	if fileSize-offset > maxStreamBytes {
+		return nil, fileSize, true, nil
+	}
+	data := make([]byte, fileSize-offset)
+	if _, err := file.ReadAt(data, offset); err != nil && !errors.Is(err, io.EOF) {
+		return nil, offset, false, err
+	}
+	var messages []Message
+	var consumed int64
+	for {
+		idx := bytes.IndexByte(data[consumed:], '\n')
+		if idx < 0 {
+			break
+		}
+		lineOffset := offset + consumed
+		if msg, ok := parseMessage(data[consumed:consumed+int64(idx)], lineOffset); ok {
+			messages = append(messages, msg)
+		}
+		consumed += int64(idx) + 1
+	}
+	return messages, offset + consumed, false, nil
+}
+
+// line is one raw session line with its byte offset and end.
+type line struct {
+	data   []byte
+	offset int64
+	end    int64
+}
+
+// sessionEntry is the subset of a Pi session line this reader needs. Unknown types and fields
+// are dropped.
+type sessionEntry struct {
+	Type      string          `json:"type"`
+	ID        string          `json:"id"`
+	Timestamp string          `json:"timestamp"`
+	Summary   string          `json:"summary"`
+	Message   json.RawMessage `json:"message"`
+}
+
+// storedMessage is the payload of a message entry.
+type storedMessage struct {
+	Role     string          `json:"role"`
+	Content  json.RawMessage `json:"content"`
+	ToolName string          `json:"toolName"`
+	IsError  bool            `json:"isError"`
+}
+
+// storedPart is one content part. Tool call arguments are not decoded.
+type storedPart struct {
+	Type     string `json:"type"`
+	Text     string `json:"text"`
+	Thinking string `json:"thinking"`
+	Name     string `json:"name"`
+}
+
+// parseMessage turns one session line into a Message. It drops system messages, empty content,
+// unknown types and non-JSON lines. A line over maxLineBytes becomes a placeholder.
+func parseMessage(data []byte, offset int64) (Message, bool) {
+	data = bytes.TrimSpace(data)
+	if len(data) == 0 || len(data) > maxLineBytes {
+		if len(data) > maxLineBytes {
+			return largePlaceholder(data, offset)
+		}
+		return Message{}, false
+	}
+	var e sessionEntry
+	if json.Unmarshal(data, &e) != nil {
+		return Message{}, false
+	}
+	id := e.ID
+	if id == "" {
+		id = fmt.Sprintf("offset-%d", offset)
+	}
+	switch e.Type {
+	case "message":
+		var stored storedMessage
+		if json.Unmarshal(e.Message, &stored) != nil {
+			return Message{}, false
+		}
+		if stored.Role == "" || stored.Role == "system" {
+			return Message{}, false
+		}
+		parts := buildParts(stored)
+		if len(parts) == 0 {
+			return Message{}, false
+		}
+		return Message{ID: id, Role: stored.Role, Timestamp: e.Timestamp, Parts: parts}, true
+	case "compaction":
+		summary := strings.TrimSpace(e.Summary)
+		if summary == "" {
+			return Message{}, false
+		}
+		summary = redactString(summary)
+		return Message{ID: id, Role: "compaction", Timestamp: e.Timestamp,
+			Parts: []Part{{Type: "text", Text: summary}}}, true
+	}
+	return Message{}, false
+}
+
+// largePlaceholder returns a minimal message for an oversized line.
+func largePlaceholder(data []byte, offset int64) (Message, bool) {
+	var light struct {
+		Type    string `json:"type"`
+		ID      string `json:"id"`
+		Timestamp string `json:"timestamp"`
+		Message struct {
+			Role string `json:"role"`
+		} `json:"message"`
+	}
+	if json.Unmarshal(data, &light) != nil {
+		return Message{}, false
+	}
+	id := light.ID
+	if id == "" {
+		id = fmt.Sprintf("offset-%d", offset)
+	}
+	switch light.Type {
+	case "message":
+		if light.Message.Role == "" || light.Message.Role == "system" {
+			return Message{}, false
+		}
+		return Message{ID: id, Role: light.Message.Role, Timestamp: light.Timestamp,
+			Parts: []Part{{Type: "text", Text: "[entry too large to load]"}}}, true
+	case "compaction":
+		return Message{ID: id, Role: "compaction", Timestamp: light.Timestamp,
+			Parts: []Part{{Type: "text", Text: "[compaction too large to load]"}}}, true
+	}
+	return Message{}, false
+}
+
+// buildParts converts a stored message's content into redacted Part values.
+func buildParts(stored storedMessage) []Part {
+	content := bytes.TrimSpace(stored.Content)
+	if len(content) == 0 {
+		return nil
+	}
+	if content[0] == '"' {
+		var text string
+		if json.Unmarshal(content, &text) != nil {
+			return nil
+		}
+		if text == "" {
+			return nil
+		}
+		text = redactString(text)
+		if stored.Role == "toolResult" {
+			ok := !stored.IsError
+			return []Part{{Type: "toolResult", Name: stored.ToolName,
+				Text: oneLine(text, resultText), Detail: clipText(text, maxDetail), Ok: &ok}}
+		}
+		return []Part{{Type: "text", Text: text}}
+	}
+	var raw []storedPart
+	if json.Unmarshal(content, &raw) != nil {
+		return nil
+	}
+	switch stored.Role {
+	case "assistant":
+		var parts []Part
+		for _, part := range raw {
+			switch part.Type {
+			case "text":
+				if part.Text != "" {
+					parts = append(parts, Part{Type: "text", Text: redactString(part.Text)})
+				}
+			case "thinking", "reasoning":
+				body := part.Thinking
+				if body == "" {
+					body = part.Text
+				}
+				if body != "" {
+					parts = append(parts, Part{Type: "thinking", Text: redactString(body)})
+				}
+			case "toolCall":
+				parts = append(parts, Part{Type: "toolCall", Name: part.Name})
+			}
+		}
+		return parts
+	case "toolResult":
+		ok := !stored.IsError
+		full := redactString(textOf(raw))
+		return []Part{{Type: "toolResult", Name: stored.ToolName,
+			Text: oneLine(full, resultText), Detail: clipText(full, maxDetail), Ok: &ok}}
+	default:
+		text := redactString(textOf(raw))
+		if text == "" {
+			return nil
+		}
+		return []Part{{Type: "text", Text: text}}
+	}
+}
+
+func textOf(parts []storedPart) string {
+	var texts []string
+	for _, part := range parts {
+		if part.Type == "text" && part.Text != "" {
+			texts = append(texts, part.Text)
+		}
+	}
+	return strings.Join(texts, "\n")
+}
+
+func clipText(text string, limit int) string {
+	text = strings.TrimSpace(text)
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit]) + "\n[truncated]"
+}
+
+func oneLine(text string, limit int) string {
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	cut := string(runes[:limit])
+	if idx := strings.LastIndex(cut, " "); idx > limit/2 {
+		return cut[:idx]
+	}
+	return cut
+}
+
+// openRegularHandle opens path pinned from / without following any symlink component and
+// requires a regular file.
+func openRegularHandle(path string) (*os.File, int64, error) {
+	file, err := openFixed(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		file.Close()
+		return nil, 0, err
+	}
+	if !info.Mode().IsRegular() {
+		file.Close()
+		return nil, 0, errors.New("not a regular file")
+	}
+	return file, info.Size(), nil
+}
+
+// tailLines returns the last max lines of path ending at end, in file order.
+func tailLines(path string, end int64, max int) ([]line, int64, error) {
+	if max <= 0 {
+		return nil, 0, nil
+	}
+	file, fileSize, err := openRegularHandle(path)
+	if err != nil {
+		return nil, 0, err
+	}
+	defer file.Close()
+	if end <= 0 || end > fileSize {
+		end = fileSize
+	}
+	start := end
+	var chunks [][]byte
+	newlines := 0
+	for {
+		if newlines >= max+1 || start == 0 {
+			break
+		}
+		size := int64(pageChunk)
+		if start < size {
+			size = start
+		}
+		start -= size
+		block := make([]byte, size)
+		if _, err := file.ReadAt(block, start); err != nil && !errors.Is(err, io.EOF) {
+			return nil, 0, err
+		}
+		newlines += bytes.Count(block, []byte{'\n'})
+		chunks = append(chunks, block)
+	}
+	total := 0
+	for _, c := range chunks {
+		total += len(c)
+	}
+	buffer := make([]byte, 0, total)
+	for i := len(chunks) - 1; i >= 0; i-- {
+		buffer = append(buffer, chunks[i]...)
+	}
+	lines := splitLines(buffer, start)
+	if len(lines) > max {
+		lines = lines[len(lines)-max:]
+	}
+	return lines, end, nil
+}
+
+func splitLines(buffer []byte, start int64) []line {
+	var lines []line
+	offset := start
+	first := true
+	for len(buffer) > 0 {
+		idx := bytes.IndexByte(buffer, '\n')
+		if idx < 0 {
+			break
+		}
+		text := buffer[:idx]
+		nextOffset := offset + int64(idx) + 1
+		buffer = buffer[idx+1:]
+		if first && start > 0 {
+			first = false
+			offset = nextOffset
+			continue
+		}
+		first = false
+		lines = append(lines, line{data: text, offset: offset, end: nextOffset})
+		offset = nextOffset
+	}
+	return lines
+}
+
+func olderMessage(path string, offset int64) (bool, error) {
+	end := offset
+	for end > 0 {
+		lines, _, err := tailLines(path, end, pageSlack)
+		if err != nil {
+			return false, err
+		}
+		if len(lines) == 0 {
+			return false, nil
+		}
+		for i := len(lines) - 1; i >= 0; i-- {
+			if _, ok := parseMessage(lines[i].data, lines[i].offset); ok {
+				return true, nil
+			}
+		}
+		end = lines[0].offset
+	}
+	return false, nil
+}

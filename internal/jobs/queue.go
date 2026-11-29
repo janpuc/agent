@@ -32,115 +32,127 @@ const (
 // Usage is the job command's Usage line.
 const Usage = "Usage: agent job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]..."
 
-// Entry runs agent job run, ls, cancel and --drain on an execution host.
-func Entry(reg *registry.Registry, home, host, root string, args []string) error {
-	if len(args) == 0 {
-		return errors.New(Usage)
+// ParseRun reads the arguments of agent job run: <worker> <repo> [--commit <rev>] [--fetch
+// <path>]... -- ./<script> [args]. It checks their form and the kept paths, nothing on disk.
+func ParseRun(args []string) (Run, error) {
+	split := slices.Index(args, "--")
+	if split < 2 {
+		return Run{}, errors.New(Usage)
 	}
-	switch args[0] {
-	case "run":
-		return queue(reg, home, host, root, args[1:])
-	case "ls":
-		if len(args) != 1 {
-			return errors.New("Usage: agent job ls")
+	command, options := args[split+1:], args[:split]
+	run := Run{Worker: options[0], Repo: options[1], Rev: "HEAD", Args: command}
+	for i := 2; i < len(options); i += 2 {
+		if i+1 >= len(options) {
+			return Run{}, errors.New(Usage)
 		}
-		return list(home)
-	case "cancel":
-		if len(args) != 2 {
-			return errors.New("Usage: agent job cancel <id>")
+		switch options[i] {
+		case "--commit":
+			run.Rev = options[i+1]
+		case "--fetch":
+			if err := validPath(options[i+1]); err != nil {
+				return Run{}, err
+			}
+			run.Fetch = append(run.Fetch, filepath.Clean(options[i+1]))
+		default:
+			return Run{}, errors.New(Usage)
 		}
-		return cancel(home, args[1])
-	case "--drain":
-		return Drain(reg, home, host, root)
 	}
-	return errors.New(Usage)
+	return run, nil
+}
+
+// Run is a job to queue for the project, and the task when it has one, of the session that asks.
+type Run struct {
+	Worker  string   `json:"worker"`
+	Repo    string   `json:"repo"`
+	Rev     string   `json:"rev,omitempty"`
+	Fetch   []string `json:"fetch,omitempty"`
+	Args    []string `json:"args"`
+	Project string   `json:"project"`
+	Task    string   `json:"task,omitempty"`
+}
+
+// Queued is a job that Queue recorded, with whether the worker answered when it was queued:
+// online, offline, or refused with Reason. Dirty notes uncommitted changes the job does not build.
+type Queued struct {
+	ID      string `json:"id"`
+	Worker  string `json:"worker"`
+	Project string `json:"project"`
+	Task    string `json:"task,omitempty"`
+	Repo    string `json:"repo"`
+	Commit  string `json:"commit"`
+	Dirty   bool   `json:"dirty"`
+	Reach   string `json:"reach"`
+	Reason  string `json:"reason,omitempty"`
 }
 
 func workerKnown(reg *registry.Registry, name string) bool {
 	return slices.Contains(reg.Platform.Workers, name)
 }
 
-// queue records a job for the project of this session and starts a drain when the worker answers.
-func queue(reg *registry.Registry, home, host, root string, args []string) error {
-	split := slices.Index(args, "--")
-	if split < 2 {
-		return errors.New(Usage)
+// Queue records a job for the project of this session and starts a drain when the worker answers.
+func Queue(reg *registry.Registry, home, host, root string, run Run) (Queued, error) {
+	worker, repo, command := run.Worker, run.Repo, run.Args
+	if len(command) == 0 || run.Rev == "" {
+		return Queued{}, errors.New(Usage)
 	}
-	command, options := args[split+1:], args[:split]
-	worker, repo := options[0], options[1]
-	rev := "HEAD"
-	var fetch []string
-	for i := 2; i < len(options); i += 2 {
-		if i+1 >= len(options) {
-			return errors.New(Usage)
-		}
-		switch options[i] {
-		case "--commit":
-			rev = options[i+1]
-		case "--fetch":
-			if err := validPath(options[i+1]); err != nil {
-				return err
-			}
-			fetch = append(fetch, filepath.Clean(options[i+1]))
-		default:
-			return errors.New(Usage)
+	for _, path := range run.Fetch {
+		if err := validPath(path); err != nil {
+			return Queued{}, err
 		}
 	}
 	if !workerKnown(reg, worker) {
-		return fmt.Errorf("unknown worker %q, the registry lists %s", worker, strings.Join(reg.Platform.Workers, ", "))
+		return Queued{}, fmt.Errorf("unknown worker %q, the registry lists %s", worker, strings.Join(reg.Platform.Workers, ", "))
 	}
-	project := os.Getenv("PI_PROJECT")
+	project := run.Project
 	if _, ok := reg.Projects[project]; !ok || reg.ProjectHost(project) != host {
-		return errors.New("agent job run must run in a project session on this host")
+		return Queued{}, ErrNoSession
 	}
 	if err := validName("repository", repo); err != nil {
-		return err
+		return Queued{}, err
 	}
 	if err := validArgs(command); err != nil {
-		return err
+		return Queued{}, err
 	}
 	checkout := filepath.Join(root, project, repo)
-	commit, err := gitOutput(checkout, "rev-parse", "--verify", "--quiet", rev+"^{commit}")
+	commit, err := gitOutput(checkout, "rev-parse", "--verify", "--quiet", run.Rev+"^{commit}")
 	if err != nil {
-		return fmt.Errorf("%s is not a repository of %s with commit %s", repo, project, rev)
+		return Queued{}, fmt.Errorf("%s is not a repository of %s with commit %s", repo, project, run.Rev)
 	}
 	script := strings.TrimPrefix(command[0], "./")
 	if tree, _ := gitOutput(checkout, "ls-tree", commit, "--", script); !strings.HasPrefix(tree, "100755 blob ") {
-		return fmt.Errorf("%s is not an executable file committed at %s. Commit the script with mode 755 first", command[0], commit[:12])
+		return Queued{}, fmt.Errorf("%s is not an executable file committed at %s. Commit the script with mode 755 first", command[0], commit[:12])
 	}
 	id, err := requests.NewID()
 	if err != nil {
-		return err
+		return Queued{}, err
 	}
-	job := Job{Spec: Spec{ID: id, Project: project, Repo: repo, Commit: commit, Args: command, Fetch: fetch},
-		Worker: worker, Task: os.Getenv("PI_TASK"), Status: "queued", Created: requests.Timestamp()}
+	job := Job{Spec: Spec{ID: id, Project: project, Repo: repo, Commit: commit, Args: command, Fetch: run.Fetch},
+		Worker: worker, Task: run.Task, Status: "queued", Created: requests.Timestamp()}
 	if err := job.validate(true); err != nil {
-		return err
+		return Queued{}, err
 	}
 	if err := save(home, job); err != nil {
-		return err
+		return Queued{}, err
 	}
 	actions.Append(home, host, "a job", fmt.Sprintf("agent job run %s %s at %s: %s", worker, repo, commit[:12], strings.Join(command, " ")))
+	queued := Queued{ID: id, Worker: worker, Project: project, Task: run.Task, Repo: repo, Commit: commit}
 	if dirty, _ := gitOutput(checkout, "status", "--porcelain", "--untracked-files=no"); dirty != "" {
-		fmt.Printf("Note: %s has uncommitted changes. The job builds commit %s only.\n", repo, commit[:12])
+		queued.Dirty = true
 	}
-	reply := fmt.Sprintf("The result arrives in this session as a reply to %s.", id)
 	switch state, reason := ping(worker); state {
 	case online:
 		startDrain()
-		fmt.Printf("Job %s queued for %s, which is online and runs it now. %s Do not wait or poll for it.\n", id, worker, reply)
+		queued.Reach = "online"
 	case offline:
-		fmt.Printf("%s is offline, which is normal: Jan switches it on when he wants. Job %s is queued and starts by itself once %s is on. "+
-			"%s Tell Jan once that the job waits for %s, then go on with other work or stop. "+
-			"Do not retry, poll, or build on another machine.\n", worker, id, worker, reply, worker)
+		queued.Reach = "offline"
 	default:
-		reason = strings.TrimSuffix(reason, ".")
-		fmt.Printf("%s answers but refuses jobs: %s. This needs Jan or dotfiles, not a retry. Job %s is queued and starts by itself once it is fixed. "+
-			"%s Tell Jan once, quoting that reason, then go on with other work or stop. "+
-			"Do not retry, poll, or build on another machine.\n", worker, reason, id, reply)
+		queued.Reach, queued.Reason = "refused", strings.TrimSuffix(reason, ".")
 	}
-	return nil
+	return queued, nil
 }
+
+// ErrNoSession is Queue's refusal outside a project session of this host.
+var ErrNoSession = errors.New("agent job run must run in a project session on this host")
 
 func gitOutput(dir string, args ...string) (string, error) {
 	output, err := exec.Command("git", append([]string{"-C", dir}, args...)...).Output()
@@ -197,28 +209,8 @@ func startDrain() {
 	}
 }
 
-func list(home string) error {
-	jobs, err := all(home)
-	if err != nil {
-		return err
-	}
-	if len(jobs) == 0 {
-		fmt.Println("No jobs")
-	}
-	for _, job := range jobs {
-		exit := ""
-		if job.Exit != nil {
-			exit = fmt.Sprintf(" exit=%d", *job.Exit)
-		}
-		note := ""
-		if job.Note != "" {
-			note = " (" + job.Note + ")"
-		}
-		fmt.Printf("%s %s status=%s%s %s %s@%s %s%s\n", job.ID, job.Worker, job.Status, exit, owner(job), job.Repo,
-			job.Commit[:min(12, len(job.Commit))], strings.Join(job.Args, " "), note)
-	}
-	return nil
-}
+// List is every job, oldest first.
+func List(home string) ([]Job, error) { return all(home) }
 
 func owner(job Job) string {
 	if job.Task != "" {
@@ -244,28 +236,28 @@ func Waiting(home string) []string {
 	return lines
 }
 
-func cancel(home, id string) error {
+// Cancel cancels a queued job and returns it.
+func Cancel(home, id string) (Job, error) {
 	if !idPattern.MatchString(id) {
-		return fmt.Errorf("invalid job id %q", id)
+		return Job{}, fmt.Errorf("invalid job id %q", id)
 	}
 	unlock, err := lockDrain(home, true)
 	if err != nil {
-		return err
+		return Job{}, err
 	}
 	defer unlock()
 	job, err := load(filepath.Join(Dir(home), id, "job.json"))
 	if err != nil {
-		return fmt.Errorf("no job %s", id)
+		return Job{}, fmt.Errorf("no job %s", id)
 	}
 	if job.Status != "queued" {
-		return fmt.Errorf("job %s is %s, only a queued job can be cancelled", id, job.Status)
+		return Job{}, fmt.Errorf("job %s is %s, only a queued job can be cancelled", id, job.Status)
 	}
 	job.Status, job.Finished = "cancelled", requests.Timestamp()
 	if err := save(home, job); err != nil {
-		return err
+		return Job{}, err
 	}
-	fmt.Printf("Job %s cancelled\n", id)
-	return nil
+	return job, nil
 }
 
 // lockDrain takes the drain lock. A drain that finds it held leaves the work to the holder.

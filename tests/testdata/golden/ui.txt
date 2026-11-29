@@ -1,0 +1,26 @@
+$ agent ui devices --trust-own-group
+exit 0
+--- stdout
+No paired devices
+
+$ agent ui pair --trust-own-group --label phone
+exit 0
+--- stdout
+Pairing code: <CODE>
+Expires at:   <CLOCK> (10m, single use)
+
+$ agent ui devices --trust-own-group
+exit 0
+--- stdout
+No paired devices
+
+$ agent ui revoke --trust-own-group all
+exit 0
+--- stdout
+Revoked 0 device(s)
+
+$ agent ui revoke --trust-own-group nobody
+exit 1
+--- stderr
+agent: device nobody not found
+

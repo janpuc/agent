@@ -1,0 +1,218 @@
+<script lang="ts">
+  import { onMount, tick } from 'svelte';
+  import { get } from 'svelte/store';
+  import { ensureAnchor, fixtureFocus, focus, health, live, pairingRequired, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
+  import type { ConversationSource, Focus } from './api';
+  import Pairing from './Pairing.svelte';
+  import { go, href, openDialog, readRoute, route, toggleTheme } from './state';
+  import Icon from './Icon.svelte';
+  import Mark from './Mark.svelte';
+  import Phone from './Phone.svelte';
+  import Work from './Work.svelte';
+  import Today from './Today.svelte';
+  import Terminal from './Terminal.svelte';
+  import Landing from './Landing.svelte';
+  import Dialogs from './Dialogs.svelte';
+
+  let workbench = $derived($projects[$focus.project]);
+  let workspaceUnavailable = $state(false);
+  let retrying = $state(false);
+  let online = $state(navigator.onLine);
+  // Coming back online retries a failed first load by itself.
+  function backOnline() {
+    online = true;
+    if (!$snapshot) void connect();
+  }
+  let source = $state<ConversationSource>('loading');
+  let sourceAttempt = $state(0);
+  let stopFeed: (() => void) | undefined;
+  let previous = $state<'review' | 'parallel'>('review');
+  // Fixtures load both workbench rooms up front. Live rooms load when a screen opens them, so a
+  // project without a session still renders.
+  let ready = $derived(!!($snapshot && workbench && ($live || ($rooms[$focus.main] && $rooms[$focus.task]))));
+
+  // Live focus: the project named by a desktop route, else the oldest waiting project, else the
+  // first project. Its task room is the first waiting task, else the project itself.
+  function liveFocus(): Focus | undefined {
+    const data = $snapshot;
+    if (!data || data.mode !== 'live') return undefined;
+    const { view, conversationId } = $route;
+    const named = conversationId?.split('__')[0];
+    const desktop = ['review', 'board', 'focus'].includes(view) && data.projects.some(p => p.id === named);
+    const project = desktop ? named! : data.attention[0]?.projectId ?? data.projects[0]?.id;
+    if (!project) return undefined;
+    const waiting = data.attention.find(item => item.projectId === project && item.conversationId !== project);
+    return { project, main: project, task: waiting?.conversationId ?? project };
+  }
+  $effect(() => {
+    const next = liveFocus();
+    if (!next) return;
+    const current = get(focus);
+    if (next.project === current.project && next.task === current.task) return;
+    focus.set(next);
+    if (!get(projects)[next.project]) void refreshProject(next.project).catch(() => { workspaceUnavailable = true; });
+    if (!get(rooms)[next.main]) void refreshRoom(next.main).catch(() => {});
+  });
+  function focusTurn(target: HTMLElement | null) {
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'center' });
+  }
+
+  async function openConversation(view: 'chat' | 'parallel', id: string, messageId: string | undefined, active: () => boolean) {
+    source = !messageId && get(rooms)[id] ? 'ready' : 'loading';
+    try {
+      if (!get(rooms)[id]) await refreshRoom(id);
+      if (!active()) return;
+      if (!messageId) { source = 'ready'; return; }
+      await ensureAnchor(id, messageId);
+      await tick();
+      if (!active()) return;
+      const target = document.getElementById((view === 'chat' ? 'phone-' : 'side-') + messageId);
+      source = target ? 'ready' : 'missing-turn';
+      focusTurn(target);
+    } catch {
+      if (active()) source = 'unavailable';
+    }
+  }
+
+  $effect(() => {
+    const { view, conversationId = $focus.task, messageId } = $route;
+    const retry = sourceAttempt;
+    if (!ready) return;
+    let active = true;
+    if (view === 'chat' || view === 'parallel') {
+      void openConversation(view, conversationId, messageId, () => active && retry === sourceAttempt);
+    } else if (view === 'review' && messageId && workbench?.diffs[0]?.id === messageId) {
+      void tick().then(() => { if (active) focusTurn(document.getElementById('diff-title')); });
+    }
+    return () => { active = false; };
+  });
+  const desktop = ['review', 'parallel', 'board', 'focus'];
+  const nav = [
+    {id:'needs',label:'Phone',views:['needs','projects','chat']},
+    {id:'review',label:'Mac',views:desktop},
+    {id:'today',label:'Today',views:['today']},
+    {id:'terminal',label:'Terminal',views:['terminal']}
+  ] as const;
+
+  function onRoute() {
+    const wanted = readRoute();
+    const prev = get(route);
+    route.set(wanted);
+    if (wanted.view === 'review' || wanted.view === 'parallel') {
+      previous = wanted.view;
+      try { localStorage.setItem('agent-cockpit.layout', wanted.view); } catch { /* Layout works without storage. */ }
+    }
+    if (wanted.view !== prev.view && !(desktop.includes(wanted.view) && desktop.includes(prev.view))) {
+      window.scrollTo(0,0);
+    }
+  }
+
+  async function connect() {
+    if (retrying) return;
+    retrying = true;
+    workspaceUnavailable = false;
+    stopFeed?.();
+    const feed = startFeed();
+    stopFeed = feed.stop;
+    try {
+      if ((await feed.first).mode === 'live') return;
+      focus.set(fixtureFocus);
+      const roomIds = new Set([fixtureFocus.main, fixtureFocus.task, ...Object.keys(get(rooms))]);
+      await Promise.all([refreshProject(fixtureFocus.project), ...[...roomIds].map(id => refreshRoom(id))]);
+    } catch { workspaceUnavailable = true; }
+    finally { retrying = false; }
+  }
+
+  // Pairing succeeded: load again with the new device cookie.
+  let wasPairing = false;
+  $effect(() => {
+    if ($pairingRequired) wasPairing = true;
+    else if (wasPairing) { wasPairing = false; void connect(); }
+  });
+
+  onMount(() => {
+    void connect();
+    onRoute();
+    window.addEventListener('hashchange', onRoute);
+    return () => { stopFeed?.(); window.removeEventListener('hashchange', onRoute); };
+  });
+
+  function retrySource() { sourceAttempt++; }
+
+  function shortcuts(e: KeyboardEvent) {
+    if (e.isComposing || e.altKey) return;
+    if (e.key === 'Escape' && $route.view === 'focus' && !document.querySelector('dialog[open]')) {
+      go(previous);
+      return;
+    }
+    if (!e.metaKey && !e.ctrlKey) return;
+    if (e.key.toLowerCase() === 'k' && !e.shiftKey) {
+      e.preventDefault();
+      openDialog('palette');
+      return;
+    }
+    if (document.querySelector('dialog[open]')) return;
+    if (e.shiftKey && e.key.toLowerCase() === 'l') {
+      e.preventDefault();
+      go($route.view === 'focus' ? previous : 'focus');
+    } else if (!e.shiftKey && ['1','2','3'].includes(e.key)) {
+      e.preventDefault();
+      go(e.key === '1' ? 'needs' : e.key === '2' ? 'today' : 'projects');
+    }
+  }
+</script>
+
+<svelte:window onkeydown={shortcuts} ononline={backOnline} onoffline={() => online = false}/>
+
+<header class="band">
+  <a class="brand" href={href('home')}><Mark size={22}/>Rex</a>
+  <nav aria-label="Cockpit screens" hidden={$pairingRequired}>
+    {#each nav as item (item.id)}
+      <a href={href(item.id)} aria-current={(item.views as readonly string[]).includes($route.view) ? 'page' : undefined}>{item.label}</a>
+    {/each}
+  </nav>
+  <button type="button" class="btn iconbtn theme-toggle" onclick={toggleTheme} aria-label="Toggle light and dark theme" title="Toggle light and dark theme">
+    <span class="icon-moon"><Icon name="moon"/></span><span class="icon-sun"><Icon name="sun"/></span>
+  </button>
+</header>
+
+{#if $pairingRequired}
+  <Pairing/>
+{:else if ready && $snapshot && workbench}
+  <div data-cockpit-ready>
+    {#if $health === 'stale' || workspaceUnavailable}
+      <div class="status-notice row">
+        <p class="meta" role="status"><strong>Stale source</strong>: {$live ? 'The cockpit on this host is unreachable.' : 'The fixture source is unreachable.'} Showing the last loaded data.</p>
+        <button class="btn sm" type="button" onclick={connect} disabled={retrying}>{retrying ? 'Retrying' : 'Retry connection'}</button>
+      </div>
+    {/if}
+    <Phone snapshot={$snapshot} route={$route} {source} {retrySource}/>
+    <Work project={workbench} snapshot={$snapshot} route={$route} reviewPreset={previous} {source} {retrySource}/>
+    {#if $route.view === 'home'}<Landing/>
+    {:else if $route.view === 'today'}<Today snapshot={$snapshot}/>
+    {:else if $route.view === 'terminal'}
+      {#if workbench.terminal}<Terminal terminal={workbench.terminal} projectId={workbench.project.id}/>
+      {:else}<main class="loading-shell"><h1>Terminal snapshot</h1><p class="muted">No terminal snapshot was captured for this workspace.</p></main>{/if}
+    {/if}
+    <Dialogs snapshot={$snapshot} project={workbench}/>
+  </div>
+{:else}
+  <main class="loading-shell">
+    {#if $health === 'unavailable' || workspaceUnavailable}
+      {#if !online}
+        <h1>Offline</h1>
+        <p class="muted" role="status">This device has no network. The cockpit loads again once it reconnects.</p>
+      {:else if $live}
+        <h1>Cockpit unavailable</h1>
+        <p class="muted" role="status">The cockpit on this host did not answer. Retry the connection, or check <code>agent ui</code> on the host.</p>
+      {:else}
+        <h1>Preview unavailable</h1>
+        <p class="muted" role="status">Start the local fixture server, then retry the connection.</p>
+      {/if}
+      <button class="btn sm" type="button" onclick={connect} disabled={retrying}>{retrying ? 'Retrying' : 'Retry connection'}</button>
+    {:else}
+      <p class="meta" role="status">{$live ? 'Loading workspace' : 'Loading synthetic workspace'}</p>
+    {/if}
+  </main>
+{/if}

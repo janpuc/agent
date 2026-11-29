@@ -1,0 +1,131 @@
+<script lang="ts">
+  import { focus, live, rooms } from './api';
+  import Composer from './Composer.svelte';
+  import ConversationStatus from './ConversationStatus.svelte';
+  import type { ConversationSource } from './api';
+  import Message from './Message.svelte';
+  import Diff from './Diff.svelte';
+  import Board from './Board.svelte';
+  import Icon from './Icon.svelte';
+  import { href, openDialog, percentLabel, statusClass } from './state';
+  import type { Route } from './state';
+  import type { ProjectDetail, Snapshot } from './types';
+
+  let { route, snapshot, project, reviewPreset, source, retrySource }: {
+    route: Route; snapshot: Snapshot; project: ProjectDetail; reviewPreset: 'review' | 'parallel';
+    source: ConversationSource; retrySource: () => void;
+  } = $props();
+  let projectId = $derived($focus.main);
+  let taskId = $derived(route.view === 'parallel' && route.conversationId ? route.conversationId : $focus.task);
+  let main = $derived($rooms[projectId]);
+  let aside = $derived($rooms[taskId]);
+  let diff = $derived(project.diffs[0]);
+  let usage = $derived(project.usage);
+  const panes = [{ id:'review', title:'Diff' }, { id:'parallel', title:'Task chat' }, { id:'board', title:'Board' }] as const;
+</script>
+
+<main class="work-stage" hidden={!['review','parallel','board','focus'].includes(route.view)}>
+  <div class="work" class:focus={route.view === 'focus'}>
+    <aside class="rail" aria-label="Workspace navigation">
+      <nav aria-label="Workspace views">
+        <button class="navitem" type="button" aria-keyshortcuts="Meta+K Control+K" onclick={() => openDialog('palette')}><span>Commands</span><kbd aria-hidden="true">⌘K</kbd></button>
+        <a class="navitem" href={href('needs')}><span>Needs you</span><span class="count wait">{snapshot.attention.filter(item => item.kind !== 'ready').length}</span></a>
+        <a class="navitem" href={href('today')}><span>Today</span><span class="count">{snapshot.today.changes.length}</span></a>
+        <a class="navitem" href={href('projects')}><span>Projects</span></a>
+        <button class="navitem" type="button" onclick={() => openDialog('notifications')}><span>Notifications</span><span class="count">{snapshot.notifications.length}</span></button>
+      </nav>
+      <section aria-labelledby="rail-projects">
+        <p class="rail-heading" id="rail-projects">Pinned projects</p>
+        {#each snapshot.projects as p (p.id)}
+          {#if $live}
+            <a class="navitem" href={href('review', p.id)} aria-current={p.id === $focus.project ? 'page' : undefined}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={p.status}></span></a>
+          {:else if p.id === 'workbench'}
+            <a class="navitem" href={href('review')} aria-current="page"><span>{p.title}</span><span class="rail-dot working" aria-label="Working"></span></a>
+          {:else if p.id === 'scratch'}
+            <button class="navitem" type="button" onclick={() => openDialog('capture')}><span>{p.title}</span><span class="meta mono">+</span></button>
+          {:else}
+            <button class="navitem" type="button" onclick={() => openDialog('blocker')}><span>{p.title}</span><span class={'rail-dot ' + p.status} aria-label={p.status}></span></button>
+          {/if}
+        {:else}<p class="meta px-1">No pinned projects</p>{/each}
+      </section>
+      <section aria-labelledby="rail-views">
+        <p class="rail-heading" id="rail-views">Saved layouts</p>
+        <a class="navitem" href={href('review')} aria-current={route.view === 'review' || route.view === 'board' ? 'page' : undefined}><span>Review</span></a>
+        <a class="navitem" href={href('parallel')} aria-current={route.view === 'parallel' ? 'page' : undefined}><span>Parallel</span></a>
+        <a class="navitem" href={href('focus')} aria-current={route.view === 'focus' ? 'page' : undefined}><span>Focus</span></a>
+      </section>
+      <div class="foot">
+        {#if usage}
+          <button class="health-pill" type="button" onclick={() => openDialog('health')}>
+            <span class="spread full-w"><span class="label-xs-strong">Generation {usage.generation}</span>{#if usage.contextPercent !== undefined}<span class="meta mono">{percentLabel(usage.contextPercent)}</span>{/if}</span>
+            {#if usage.contextPercent !== undefined}<progress class="fixture-meter warn" aria-label="Context used" value={usage.contextPercent} max="100"></progress>{/if}
+            <span class="meta">{usage.rotationDue ? 'Rotation due' : 'Usage & health'}</span>
+          </button>
+        {/if}
+        <p class="meta px-1">{$live ? 'Live, read only' : 'Fixture workspace'}</p>
+      </div>
+    </aside>
+
+    <section class="workspace-pane" aria-labelledby="primary-title">
+      <header class="top">
+        <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
+          {#if main}<span class={'status capitalize ' + statusClass[main.page.status]}>{main.page.status}</span>{/if}
+        </div>
+        <div class="row row-snug">
+          {#if main?.page.model}<button type="button" class="btn sm" onclick={() => openDialog('mac-model')}>{main.page.model}</button>{/if}
+          {#if route.view !== 'focus'}<button type="button" class="btn quiet sm narrow-only" onclick={() => {
+            document.getElementById('workspace-context')?.scrollIntoView({ block: 'start' });
+          }}>Context</button>{/if}
+          <a class="btn quiet sm" aria-keyshortcuts={route.view === 'focus' ? 'Escape Meta+Shift+L Control+Shift+L' : 'Meta+Shift+L Control+Shift+L'} href={href(route.view === 'focus' ? reviewPreset : 'focus')}>
+            {route.view === 'focus' ? 'Exit focus' : 'Focus'} <kbd class="desktop-key" aria-hidden="true">{#if route.view === 'focus'}<span class="sr-only">⎋</span><Icon name="escape"/>{:else}⇧⌘L{/if}</kbd>
+          </a>
+        </div>
+      </header>
+      <div class="pane-scroll turns" aria-label="Project conversation">
+        <div class="spread">
+          <span class="meta">{snapshot.timeZone}</span>
+          {#if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
+        </div>
+        {#each main?.items ?? [] as message (message.id)}
+          <Message {message} surface="work" conversationId={projectId}/>
+        {:else}<p class="meta">No messages yet. You can write a local draft below.</p>{/each}
+      </div>
+      <Composer id={projectId} title={project.project.title} mode="work"/>
+    </section>
+
+    <section class="context" id="workspace-context" aria-label="Context pane" hidden={route.view === 'focus'}>
+      <header class="top">
+        <div class="segmented" role="group" aria-label="Context view">
+          {#each panes as pane (pane.id)}
+            <a class="seg-btn" href={href(pane.id)} aria-current={route.view === pane.id ? 'page' : undefined}>{pane.title}</a>
+          {/each}
+        </div>
+        <span class="meta">Beside {project.project.title}</span>
+      </header>
+      <section class="context-body stack" hidden={route.view !== 'review'} aria-labelledby="diff-title">
+        {#if diff}<Diff {diff}/>{:else}<h2 id="diff-title">Diff</h2><p class="meta">No diff is available for this turn.</p>{/if}
+      </section>
+      <section class="context-body chat-side" hidden={route.view !== 'parallel'} aria-labelledby="side-title">
+        <div class="pane-scroll turns" aria-label="Task conversation">
+          {#if aside}
+            <div class="spread">
+              <div><p class="eyebrow">Task conversation</p><h2 id="side-title">{aside.page.title}</h2></div>
+              <span class={'status capitalize ' + statusClass[aside.page.status]}>{aside.page.status}</span>
+            </div>
+            <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
+            {#each aside.items.filter(m => !m.surface && m.role !== 'system' && !m.relatedTaskId) as message (message.id)}
+              <Message {message} surface="side" conversationId={taskId}/>
+            {:else}<p class="meta">No messages yet. You can write a local draft below.</p>{/each}
+          {:else}
+            <h2 id="side-title">Task chat</h2>
+            <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>
+          {/if}
+        </div>
+        {#if aside}<Composer id={taskId} title={aside.page.title} mode="side"/>{/if}
+      </section>
+      <section class="context-body stack" hidden={route.view !== 'board'} aria-labelledby="board-title">
+        <Board {project}/>
+      </section>
+    </section>
+  </div>
+</main>

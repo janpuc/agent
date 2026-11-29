@@ -263,9 +263,9 @@ func escaped(data []byte) []byte {
 	return out
 }
 
-// senderInCwd names the local project whose workspace holds the current directory, so a shell
+// SenderInCwd names the local project whose workspace holds the current directory, so a shell
 // outside a Pi session can still ask as that project. It returns "" anywhere else.
-func senderInCwd(reg *registry.Registry, host, root string) string {
+func SenderInCwd(reg *registry.Registry, host, root string) string {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return ""
@@ -288,166 +288,173 @@ func senderInCwd(reg *registry.Registry, host, root string) string {
 	return name
 }
 
-// Ask delivers one request from a project agent, or from the operator's laptop client.
-func Ask(reg *registry.Registry, home, host, root, target, text string, clientOperator bool) error {
+// ErrRefused marks the refusals of Ask and Reply that depend on who runs them, so ops can give
+// them a code. Their messages do not change.
+var ErrRefused = errors.New("refused")
+
+// refused is a refusal with its own message that still matches ErrRefused.
+type refused struct{ message string }
+
+func (r refused) Error() string        { return r.message }
+func (r refused) Is(target error) bool { return target == ErrRefused }
+
+// Ask delivers one request from a project agent, or from the operator's laptop client. sender is
+// the asking project, empty for the operator's client, and fromTask is set inside a task session.
+// It returns the request it stored.
+func Ask(reg *registry.Registry, home, host, root, target, text, sender string, fromTask, clientOperator bool) (Request, error) {
 	if err := Target(reg, home, target); err != nil {
-		return err
-	}
-	sender := os.Getenv("PI_PROJECT")
-	if sender == "" && !clientOperator {
-		sender = senderInCwd(reg, host, root)
+		return Request{}, err
 	}
 	operator, err := reg.Operator()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	remote, err := reg.RemoteSite()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	if clientOperator {
 		if sender != "" {
-			return fmt.Errorf("A project session cannot send as %s", operator)
+			return Request{}, refused{fmt.Sprintf("A project session cannot send as %s", operator)}
 		}
 		sender = operator
 	}
 	if sender == "" {
-		return errors.New("agent ask needs a sender: run it in a project session or inside a project workspace")
+		return Request{}, refused{"agent ask needs a sender: run it in a project session or inside a project workspace"}
 	}
 	if sender != operator {
 		if _, ok := reg.Projects[sender]; !ok {
-			return fmt.Errorf("Unknown sender project: %s", sender)
+			return Request{}, fmt.Errorf("Unknown sender project: %s", sender)
 		}
 	}
 	if sender == operator && !clientOperator {
-		return fmt.Errorf("%s is reserved for the laptop client", operator)
+		return Request{}, refused{fmt.Sprintf("%s is reserved for the laptop client", operator)}
 	}
 	if sender == target {
-		if os.Getenv("PI_TASK") != "" {
-			return errors.New("Cannot ask your own project. A task reaches its coordinator through its turn report, which arrives by itself: put the request in your report and end your turn")
+		if fromTask {
+			return Request{}, refused{"Cannot ask your own project. A task reaches its coordinator through its turn report, which arrives by itself: put the request in your report and end your turn"}
 		}
-		return errors.New("Cannot ask your own project, do the work yourself")
+		return Request{}, refused{"Cannot ask your own project, do the work yourself"}
 	}
 	isRemote := reg.ProjectHost(target) != host
 	if isRemote && !(host == remote.Host && sender == remote.Project) {
 		hub, err := reg.HubSite()
 		if err != nil {
-			return err
+			return Request{}, err
 		}
-		return fmt.Errorf("Only %s may deliver remote requests to %s", remote.Project, hub)
+		return Request{}, refused{fmt.Sprintf("Only %s may deliver remote requests to %s", remote.Project, hub)}
 	}
 	if !isRemote {
 		record, err := workspace.Initialization(home, root, target)
 		if err != nil {
-			return err
+			return Request{}, err
 		}
 		if record == nil || !isDirectory(filepath.Join(root, target)) {
-			return fmt.Errorf("%s: workspace is not initialized yet", target)
+			return Request{}, fmt.Errorf("%s: workspace is not initialized yet", target)
 		}
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return errors.New("A request needs text")
+		return Request{}, errors.New("A request needs text")
 	}
 	id, err := NewID()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	item := Request{ID: id, From: sender, To: target, Text: text, Created: Timestamp(), Status: "new"}
 	if isRemote {
 		if _, err := Call(reg, home, host, "deliver", item); err != nil {
-			return err
+			return Request{}, err
 		}
 	} else if err := write(reg, home, host, root, target, item.ID, item); err != nil {
-		return err
+		return Request{}, err
 	}
 	actions.Append(home, host, "a request", fmt.Sprintf("agent ask %s: %s", target, text))
-	fmt.Printf("%s: request %s\n", target, item.ID)
-	return nil
+	return item, nil
 }
 
 // Reply answers an inbox request from the project that received it. outcome is OutcomeDone for a
-// plain answer or OutcomeNeedsJan when the answer cannot complete without the operator.
-func Reply(reg *registry.Registry, home, host, root, project, id, text, outcome string) error {
+// plain answer or OutcomeNeedsJan when the answer cannot complete without the operator. caller is
+// the project of the session it runs in. It returns the reply it stored.
+func Reply(reg *registry.Registry, home, host, root, project, id, text, outcome, caller string) (Request, error) {
 	if outcome != OutcomeDone && outcome != OutcomeNeedsJan {
-		return fmt.Errorf("Invalid reply outcome: %s", outcome)
+		return Request{}, fmt.Errorf("Invalid reply outcome: %s", outcome)
 	}
 	if err := Target(reg, home, project); err != nil {
-		return err
+		return Request{}, err
 	}
-	if os.Getenv("PI_PROJECT") != project {
-		return errors.New("agent reply must run in the project that received the request")
+	if caller != project {
+		return Request{}, refused{"agent reply must run in the project that received the request"}
 	}
 	if !ValidID(id) {
-		return fmt.Errorf("Invalid request id: %s", id)
+		return Request{}, fmt.Errorf("Invalid request id: %s", id)
 	}
 	var original map[string]any
 	data, err := os.ReadFile(filepath.Join(root, project, ".agent/inbox", id+".json"))
 	if err != nil || json.Unmarshal(data, &original) != nil ||
 		original["id"] != id || original["to"] != project {
-		return fmt.Errorf("%s: no request %s in its inbox", project, id)
+		return Request{}, fmt.Errorf("%s: no request %s in its inbox", project, id)
 	}
 	target, _ := original["from"].(string)
 	operator, err := reg.Operator()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	// The operator has no laptop inbox. Their replies wait in the coordinator's ordinary inbox,
 	// and so does the answer to a scheduled request, as a timer has no inbox either. Aliases map
 	// senders of requests sent before a project rename.
 	if target == operator || target == ScheduleSender {
 		if target, err = reg.Coordinator(); err != nil {
-			return err
+			return Request{}, err
 		}
 	}
 	if alias, ok := reg.Platform.Aliases[target]; ok {
 		target = alias
 	}
 	if err := Target(reg, home, target); err != nil {
-		return err
+		return Request{}, err
 	}
 	text = strings.TrimSpace(text)
 	if text == "" {
-		return errors.New("A reply needs text")
+		return Request{}, errors.New("A reply needs text")
 	}
 	newID, err := NewID()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	item := Request{ID: newID, From: project, To: target, Text: text, Created: Timestamp(),
 		Status: "new", InReplyTo: id, Outcome: outcome}
 	payload, err := encode(item, false, true)
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	if len(payload) > Limit-1024 {
-		return errors.New("Reply exceeds inbox payload limit")
+		return Request{}, errors.New("Reply exceeds inbox payload limit")
 	}
 	remote, err := reg.RemoteSite()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	hub, err := reg.HubSite()
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	switch {
 	case host == hub && target == remote.Project:
 		err = write(reg, home, host, root, target, item.ID, item)
 	case reg.ProjectHost(target) != host:
 		if host != remote.Host || project != remote.Project {
-			return fmt.Errorf("Only %s may deliver replies remotely", remote.Project)
+			return Request{}, refused{fmt.Sprintf("Only %s may deliver replies remotely", remote.Project)}
 		}
 		_, err = Call(reg, home, host, "deliver", item)
 	default:
 		err = write(reg, home, host, root, target, item.ID, item)
 	}
 	if err != nil {
-		return err
+		return Request{}, err
 	}
 	actions.Append(home, host, "a reply", fmt.Sprintf("agent reply %s %s: %s", project, id, text))
-	fmt.Printf("%s: reply %s to request %s\n", target, item.ID, id)
-	return nil
+	return item, nil
 }
 
 // isDirectory reports whether path is a directory.

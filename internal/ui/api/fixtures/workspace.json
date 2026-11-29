@@ -1,0 +1,681 @@
+{
+  "snapshot": {
+    "mode": "fixtures",
+    "capabilities": {
+      "read": true,
+      "write": false,
+      "terminalSnapshot": true,
+      "terminalControl": false
+    },
+    "observedAt": "2026-11-28T10:24:00Z",
+    "eventCursor": "fixture:4",
+    "timeZone": "Europe/Warsaw",
+    "projects": [
+      {
+        "id": "workbench",
+        "title": "Workbench",
+        "status": "working",
+        "summary": "2 open tasks, 1 decision",
+        "conversationId": "wb-main"
+      },
+      {
+        "id": "field-notes",
+        "title": "Field Notes",
+        "status": "blocked",
+        "summary": "1 blocked build waiting for the Mac",
+        "conversationId": "fn-ios"
+      },
+      {
+        "id": "scratch",
+        "title": "Scratch",
+        "status": "idle",
+        "summary": "No open tasks. Capture a thought to give it its own thread.",
+        "conversationId": "scratch-empty"
+      }
+    ],
+    "attention": [
+      {
+        "id": "mac-offline",
+        "kind": "blocker",
+        "label": "Blocked",
+        "title": "Build is waiting for its Mac",
+        "subtitle": "Field Notes / iOS build",
+        "at": "2026-11-28T09:06:00Z",
+        "projectId": "field-notes",
+        "conversationId": "fn-ios",
+        "messageId": "ios-offline"
+      },
+      {
+        "id": "snapshot-scope",
+        "kind": "decision",
+        "label": "Decision",
+        "title": "Keep the first preview snapshot-only?",
+        "subtitle": "Workbench / Terminal preview",
+        "at": "2026-11-28T10:18:00Z",
+        "projectId": "workbench",
+        "conversationId": "wb-t12",
+        "messageId": "snapshot-decision"
+      },
+      {
+        "id": "snapshot-passed",
+        "kind": "ready",
+        "label": "Passed",
+        "title": "Snapshot checks passed",
+        "subtitle": "Workbench / Terminal preview, 2 new turns",
+        "at": "2026-11-28T10:16:00Z",
+        "projectId": "workbench",
+        "conversationId": "wb-t12",
+        "messageId": "snapshot-result"
+      }
+    ],
+    "today": {
+      "baselineAt": "2026-11-28T08:45:00Z",
+      "changes": [
+        {
+          "id": "scope",
+          "at": "2026-11-28T10:18:00Z",
+          "title": "Snapshot scope needs a decision",
+          "subtitle": "Workbench / Terminal preview",
+          "kind": "decision",
+          "label": "Decision",
+          "sourceId": "snapshot-scope"
+        },
+        {
+          "id": "fold",
+          "at": "2026-11-28T09:41:00Z",
+          "title": "Pairing research folded",
+          "subtitle": "Workbench, RESULT recorded",
+          "kind": "ready",
+          "label": "Reconciled"
+        },
+        {
+          "id": "mac",
+          "at": "2026-11-28T09:06:00Z",
+          "title": "iOS build is waiting for its Mac",
+          "subtitle": "Field Notes: build worker offline",
+          "kind": "blocker",
+          "label": "Blocked",
+          "sourceId": "mac-offline"
+        }
+      ],
+      "upcoming": [
+        {
+          "id": "worker",
+          "at": "2026-11-28T11:00:00Z",
+          "title": "Check build worker",
+          "subtitle": "Field Notes: last check unavailable"
+        },
+        {
+          "id": "reminder",
+          "at": "2026-11-28T13:00:00Z",
+          "title": "Snapshot decision reminder",
+          "subtitle": "Workbench, example snooze"
+        },
+        {
+          "id": "notes",
+          "at": "2026-11-28T16:30:00Z",
+          "title": "Review project notes",
+          "subtitle": "Workbench: last run completed yesterday"
+        }
+      ],
+      "completed": [
+        {
+          "id": "fixtures",
+          "at": "2026-11-28T10:16:00Z",
+          "title": "Snapshot fixtures",
+          "subtitle": "Workbench: 2 suites, 18 passed",
+          "kind": "ready",
+          "label": "18 passed",
+          "sourceId": "snapshot-passed"
+        }
+      ],
+      "coverage": "Today reflects the sources that have reported. It never treats an unavailable source as a day with no changes."
+    },
+    "notifications": [
+      {
+        "id": "snapshot-scope",
+        "kind": "decision",
+        "label": "Decision",
+        "title": "Keep the first preview snapshot-only?",
+        "subtitle": "Workbench / Terminal preview",
+        "at": "2026-11-28T10:18:00Z",
+        "projectId": "workbench",
+        "conversationId": "wb-t12",
+        "messageId": "snapshot-decision"
+      },
+      {
+        "id": "mac-offline",
+        "kind": "blocker",
+        "label": "Blocked",
+        "title": "Build is waiting for its Mac",
+        "subtitle": "Field Notes / iOS build",
+        "at": "2026-11-28T09:06:00Z",
+        "projectId": "field-notes",
+        "conversationId": "fn-ios",
+        "messageId": "ios-offline"
+      }
+    ]
+  },
+  "projects": {
+    "workbench": {
+      "project": {
+        "id": "workbench",
+        "title": "Workbench",
+        "status": "working",
+        "summary": "2 open tasks, 1 decision",
+        "conversationId": "wb-main"
+      },
+      "observedAt": "2026-11-28T10:24:00Z",
+      "taskLimit": 4,
+      "openTasks": 2,
+      "tasks": [
+        {
+          "id": "TASK-12",
+          "title": "Terminal preview",
+          "status": "working",
+          "column": "working",
+          "summary": "Writing release notes",
+          "conversationId": "wb-t12"
+        },
+        {
+          "id": "TASK-15",
+          "title": "Mobile pairing",
+          "status": "waiting",
+          "column": "needs-you",
+          "summary": "Waiting for a device check"
+        },
+        {
+          "id": "TASK-09",
+          "title": "Pairing research",
+          "status": "stopped",
+          "column": "closed",
+          "summary": "RESULT recorded, fold reconciled"
+        }
+      ],
+      "requests": [
+        {
+          "id": "test-device",
+          "kind": "Incoming",
+          "status": "Delivered",
+          "title": "Device check requested",
+          "summary": "Review snapshot-only preview at phone width.",
+          "at": "2026-11-28T10:10:00Z"
+        },
+        {
+          "id": "pairing-fold",
+          "kind": "Fold",
+          "status": "Reconciled",
+          "title": "Pairing research",
+          "summary": "RESULT recorded.",
+          "at": "2026-11-28T09:41:00Z"
+        }
+      ],
+      "notes": [
+        {
+          "id": "state",
+          "title": "STATE.md",
+          "markdown": "## Current work\n\nThe terminal preview remains snapshot-only."
+        }
+      ],
+      "files": [
+        {
+          "id": "file-1",
+          "path": "ui/snapshot.ts",
+          "content": "const preview = {\n  mode: \"snapshot\",\n  capturedAt,\n  canType: false,\n  canRefresh: true,\n}"
+        },
+        {
+          "id": "file-2",
+          "path": "ui/snapshot.test.ts",
+          "content": "expect(preview.canType).toBe(false)\nexpect(preview.capturedAt).toBeDefined()"
+        }
+      ],
+      "diffs": [
+        {
+          "id": "snapshot-fallback",
+          "title": "Snapshot fallback",
+          "turn": 11,
+          "revision": "7f41a2",
+          "at": "2026-11-28T10:16:00Z",
+          "passed": 18,
+          "suites": 2,
+          "coverage": "No live reconnect coverage",
+          "repo": {
+            "title": "cockpit",
+            "branch": "review/terminal",
+            "ahead": 2,
+            "summary": "Clean working tree. Review requested for example PR #42."
+          },
+          "files": [
+            {
+              "path": "ui/snapshot.ts",
+              "added": 4,
+              "removed": 1,
+              "lines": [
+                {
+                  "number": 16,
+                  "kind": "context",
+                  "text": "const preview = {"
+                },
+                {
+                  "number": 17,
+                  "kind": "remove",
+                  "text": "  mode: \"live\","
+                },
+                {
+                  "number": 17,
+                  "kind": "add",
+                  "text": "  mode: \"snapshot\","
+                },
+                {
+                  "number": 18,
+                  "kind": "add",
+                  "text": "  capturedAt,"
+                },
+                {
+                  "number": 19,
+                  "kind": "add",
+                  "text": "  canType: false,"
+                },
+                {
+                  "number": 20,
+                  "kind": "add",
+                  "text": "  canRefresh: true,"
+                },
+                {
+                  "number": 21,
+                  "kind": "context",
+                  "text": "}"
+                }
+              ]
+            },
+            {
+              "path": "ui/snapshot.test.ts",
+              "added": 12,
+              "removed": 0,
+              "lines": [
+                {
+                  "number": 31,
+                  "kind": "add",
+                  "text": "expect(preview.canType).toBe(false)"
+                },
+                {
+                  "number": 32,
+                  "kind": "add",
+                  "text": "expect(preview.capturedAt).toBeDefined()"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "id": "reminder",
+          "at": "2026-11-28T13:00:00Z",
+          "title": "Snapshot decision reminder",
+          "subtitle": "Workbench, example snooze"
+        },
+        {
+          "id": "notes",
+          "at": "2026-11-28T16:30:00Z",
+          "title": "Review project notes",
+          "subtitle": "Workbench: last run completed yesterday"
+        }
+      ],
+      "usage": {
+        "observedAt": "2026-11-28T10:24:00Z",
+        "contextPercent": 62,
+        "generation": 7,
+        "rotationDue": true,
+        "pools": [
+          {
+            "name": "Claude Max",
+            "usedPercent": 41,
+            "window": "Weekly",
+            "resetsAt": "2026-11-28T20:00:00Z"
+          },
+          {
+            "name": "ChatGPT Plus",
+            "usedPercent": 29,
+            "window": "5 hours",
+            "resetsAt": "2026-11-28T13:10:00Z"
+          }
+        ]
+      },
+      "terminal": {
+        "sessionId": "WB/T12",
+        "conversationId": "wb-t12",
+        "capturedAt": "2026-11-28T10:21:00Z",
+        "input": false,
+        "lines": [
+          {
+            "kind": "prompt",
+            "text": "$ Workbench / Terminal preview"
+          },
+          {
+            "kind": "muted",
+            "text": "Session WB/T12, snapshot 11:21 CET"
+          },
+          {
+            "kind": "text",
+            "text": ""
+          },
+          {
+            "kind": "text",
+            "text": "Reviewing the terminal fallback"
+          },
+          {
+            "kind": "pass",
+            "text": "PASS 18 checks passed in 3.2 s"
+          },
+          {
+            "kind": "pass",
+            "text": "OK   Capture time shown"
+          },
+          {
+            "kind": "pass",
+            "text": "OK   Input disabled"
+          },
+          {
+            "kind": "muted",
+            "text": "SKIP Live reconnect not tested"
+          },
+          {
+            "kind": "text",
+            "text": ""
+          },
+          {
+            "kind": "text",
+            "text": "Writing release notes"
+          }
+        ]
+      }
+    },
+    "field-notes": {
+      "project": {
+        "id": "field-notes",
+        "title": "Field Notes",
+        "status": "blocked",
+        "summary": "1 blocked build waiting for the Mac",
+        "conversationId": "fn-ios"
+      },
+      "observedAt": "2026-11-28T10:24:00Z",
+      "taskLimit": 4,
+      "openTasks": 1,
+      "tasks": [
+        {
+          "id": "ios-build",
+          "title": "iOS build",
+          "status": "blocked",
+          "column": "needs-you",
+          "summary": "Waiting for its Mac",
+          "conversationId": "fn-ios"
+        }
+      ],
+      "requests": [],
+      "notes": [],
+      "files": [],
+      "diffs": [],
+      "schedules": [
+        {
+          "id": "worker",
+          "at": "2026-11-28T11:00:00Z",
+          "title": "Check build worker",
+          "subtitle": "Field Notes: last check unavailable"
+        }
+      ]
+    },
+    "scratch": {
+      "project": {
+        "id": "scratch",
+        "title": "Scratch",
+        "status": "idle",
+        "summary": "No open tasks. Capture a thought to give it its own thread.",
+        "conversationId": "scratch-empty"
+      },
+      "observedAt": "2026-11-28T10:24:00Z",
+      "taskLimit": 4,
+      "openTasks": 0,
+      "tasks": [],
+      "requests": [],
+      "notes": [],
+      "files": [],
+      "diffs": [],
+      "schedules": []
+    }
+  },
+  "conversations": {
+    "scratch-empty": {
+      "id": "scratch-empty",
+      "projectId": "scratch",
+      "title": "Scratch conversation",
+      "status": "idle",
+      "identity": {
+        "generation": 1
+      },
+      "revision": "r1",
+      "messages": []
+    },
+    "wb-main": {
+      "id": "wb-main",
+      "projectId": "workbench",
+      "title": "Workbench",
+      "status": "idle",
+      "identity": {
+        "generation": 7
+      },
+      "revision": "r1",
+      "messages": [
+        {
+          "id": "review-question",
+          "at": "2026-11-28T10:15:00Z",
+          "role": "user",
+          "markdown": "Keep the first terminal review small. Show me what passed and what still needs a live check."
+        },
+        {
+          "id": "review-result",
+          "at": "2026-11-28T10:17:00Z",
+          "role": "assistant",
+          "markdown": "The capture time is visible and the input stays disabled. Live reconnect is still outside this change.",
+          "heading": "The snapshot path is ready to review",
+          "evidence": {
+            "title": "Snapshot checks",
+            "passed": 18,
+            "files": [
+              "ui/snapshot.ts",
+              "ui/snapshot.test.ts"
+            ],
+            "durationMs": 3200,
+            "diffId": "snapshot-fallback",
+            "thinking": "Keep observed snapshot behavior separate from unverified live reconnect.",
+            "subagents": "Snapshot checker completed 18 fixture tests. Live reconnect checker was not run.",
+            "usage": {
+              "model": "Sol",
+              "inputTokens": 960,
+              "outputTokens": 230
+            }
+          }
+        },
+        {
+          "id": "review-decision",
+          "at": "2026-11-28T10:18:00Z",
+          "role": "assistant",
+          "markdown": "",
+          "decision": {
+            "title": "Keep the first preview snapshot-only?",
+            "status": "Decision open in Terminal preview",
+            "consequence": "One task decision waiting on scope confirmation before shipping read-only preview.",
+            "action": "Keep snapshot-only",
+            "source": "Terminal preview / turn 12",
+            "conversationId": "wb-t12",
+            "messageId": "snapshot-decision"
+          }
+        }
+      ],
+      "model": "Sol",
+      "rotationDue": true
+    },
+    "wb-t12": {
+      "id": "wb-t12",
+      "projectId": "workbench",
+      "title": "Terminal preview",
+      "status": "working",
+      "identity": {
+        "taskId": "TASK-12"
+      },
+      "revision": "r1",
+      "messages": [
+        {
+          "id": "task-history",
+          "at": "2026-11-28T09:52:00Z",
+          "role": "assistant",
+          "markdown": "Initial investigation found separate snapshot and live channels."
+        },
+        {
+          "id": "task-compaction",
+          "at": "2026-11-28T09:54:00Z",
+          "role": "system",
+          "markdown": "Context compacted. Older turns are available in history."
+        },
+        {
+          "id": "snapshot-question",
+          "at": "2026-11-28T10:14:00Z",
+          "role": "user",
+          "markdown": "Try the snapshot fallback. Match this status strip, but keep input out of the preview.",
+          "attachment": {
+            "name": "preview-strip.png",
+            "kind": "status-strip"
+          }
+        },
+        {
+          "id": "terminal-question",
+          "at": "2026-11-28T10:14:00Z",
+          "role": "user",
+          "markdown": "Try the snapshot fallback. Keep input out of the preview.",
+          "surface": "terminal"
+        },
+        {
+          "id": "snapshot-result",
+          "at": "2026-11-28T10:16:00Z",
+          "role": "assistant",
+          "markdown": "The snapshot shows its capture time and disables input. All 18 fixture tests passed. Live reconnect is still untested.",
+          "evidence": {
+            "title": "Snapshot checks",
+            "passed": 18,
+            "files": [
+              "ui/snapshot.ts",
+              "ui/snapshot.test.ts"
+            ],
+            "durationMs": 3200,
+            "diffId": "snapshot-fallback",
+            "thinking": "Keep observed snapshot behavior separate from unverified live reconnect.",
+            "subagents": "Snapshot checker completed 18 fixture tests. Live reconnect checker was not run.",
+            "usage": {
+              "model": "Sol",
+              "inputTokens": 1280,
+              "outputTokens": 310
+            }
+          }
+        },
+        {
+          "id": "snapshot-decision",
+          "at": "2026-11-28T10:18:00Z",
+          "role": "assistant",
+          "markdown": "",
+          "decision": {
+            "title": "Keep the first preview snapshot-only?",
+            "status": "Decision needed",
+            "consequence": "Yes ships a read-only preview. No leaves it in fixtures until reconnect is tested.",
+            "action": "Keep snapshot-only",
+            "source": "Terminal preview / turn 12",
+            "conversationId": "wb-t12",
+            "messageId": "snapshot-decision"
+          }
+        },
+        {
+          "id": "release-notes",
+          "at": "2026-11-28T10:23:00Z",
+          "role": "assistant",
+          "markdown": "I’m writing the release notes while that decision is open.",
+          "relatedTaskId": "TASK-15"
+        },
+        {
+          "id": "terminal-explanation",
+          "at": "2026-11-28T10:23:00Z",
+          "role": "assistant",
+          "markdown": "The terminal on the right shows what the process looked like when captured. This chat continues to follow complete entries from the same managed session.",
+          "heading": "",
+          "note": {
+            "title": "Two views, one target",
+            "body": "Viewing a terminal never retargets chat. If you later take terminal control, chat sending pauses here until you release it."
+          },
+          "surface": "terminal"
+        }
+      ],
+      "model": "Sol",
+      "firstUnreadId": "snapshot-result",
+      "receipts": [
+        {
+          "id": "follow-up-queued",
+          "status": "queued",
+          "at": "2026-11-28T10:22:00Z",
+          "label": "Queued for the next idle point. Not yet observed."
+        },
+        {
+          "id": "initial-observed",
+          "status": "observed",
+          "at": "2026-11-28T10:14:00Z",
+          "label": "Observed in the fixture conversation.",
+          "messageId": "snapshot-question"
+        }
+      ]
+    },
+    "fn-ios": {
+      "id": "fn-ios",
+      "projectId": "field-notes",
+      "title": "iOS build",
+      "status": "blocked",
+      "identity": {
+        "taskId": "ios-build"
+      },
+      "revision": "r1",
+      "messages": [
+        {
+          "id": "ios-offline",
+          "at": "2026-11-28T09:06:00Z",
+          "role": "assistant",
+          "markdown": "The build worker has been offline since 10:06 CET. The queue will pick up when the Mac reconnects."
+        }
+      ]
+    }
+  },
+  "events": [
+    {
+      "id": "fixture:2",
+      "event": "resource.changed",
+      "data": {
+        "kind": "task",
+        "id": "ios-build",
+        "revision": "r1"
+      }
+    },
+    {
+      "id": "fixture:3",
+      "event": "chat.appended",
+      "data": {
+        "kind": "conversation",
+        "id": "wb-t12",
+        "revision": "r1"
+      }
+    },
+    {
+      "id": "fixture:4",
+      "event": "resource.changed",
+      "data": {
+        "kind": "attention",
+        "id": "snapshot-scope",
+        "revision": "r1"
+      }
+    }
+  ]
+}

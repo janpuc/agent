@@ -1,0 +1,77 @@
+$ agent todo
+exit 0
+
+$ agent todo --all
+exit 0
+
+$ PI_PROJECT=garden agent ask admin Raise the limit
+exit 0
+--- stdout
+admin: request <ID1>
+
+$ PI_PROJECT=garden agent ask garden 'Ask myself'
+exit 1
+--- stderr
+agent: Cannot ask your own project, do the work yourself
+
+$ PI_PROJECT=garden agent ask nobody Hello
+exit 1
+--- stderr
+agent: Unknown project: nobody
+
+$ agent ask admin 'From outside a project'
+exit 1
+--- stderr
+agent: agent ask needs a sender: run it in a project session or inside a project workspace
+
+$ agent reply admin <ID1> 'Outside the session'
+exit 1
+--- stderr
+agent: agent reply must run in the project that received the request
+
+$ PI_PROJECT=admin agent reply admin <ID2> 'Nothing to answer'
+exit 1
+--- stderr
+agent: admin: no request <ID2> in its inbox
+
+$ PI_PROJECT=admin agent reply garden <ID1> 'Wrong project'
+exit 1
+--- stderr
+agent: agent reply must run in the project that received the request
+
+$ PI_PROJECT=admin agent reply admin <ID1> Needs a key --needs-jan
+exit 0
+--- stdout
+garden: reply <ID3> to request <ID1>
+
+$ PI_PROJECT=garden agent ask admin 'Second question'
+exit 0
+--- stdout
+admin: request <ID4>
+
+$ PI_PROJECT=admin agent reply admin <ID4> Done
+exit 0
+--- stdout
+garden: reply <ID5> to request <ID4>
+
+$ PI_PROJECT=admin agent reply admin <ID4> Twice
+exit 0
+--- stdout
+garden: reply <ID6> to request <ID4>
+
+$ agent todo
+exit 0
+--- stdout
+<AGE> admin: Needs a key (admin waits on alice, request <ID1>-suffix)
+<AGE> garden: Should the speakers move to the new VLAN? I recommend yes.
+
+$ agent todo --all
+exit 0
+--- stdout
+garden: Should the speakers move to the new VLAN? I recommend yes.
+
+$ agent --client-operator ask garden 'From the laptop'
+exit 0
+--- stdout
+garden: request <ID7>
+

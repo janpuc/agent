@@ -1,0 +1,51 @@
+$ agent job ls
+exit 0
+--- stdout
+No jobs
+
+$ PI_PROJECT=garden agent job run lab-mac app -- ./build.sh hello
+exit 0
+--- stdout
+lab-mac is offline, which is normal: Jan switches it on when he wants. Job <ID1> is queued and starts by itself once lab-mac is on. The result arrives in this session as a reply to <ID1>. Tell Jan once that the job waits for lab-mac, then go on with other work or stop. Do not retry, poll, or build on another machine.
+
+$ PI_PROJECT=garden agent job run nobody app -- ./build.sh
+exit 1
+--- stderr
+agent: unknown worker "nobody", the registry lists lab-mac
+
+$ PI_PROJECT=garden agent job run lab-mac app ./build.sh
+exit 1
+--- stderr
+agent: Usage: agent job run <worker> <repo> [--commit <rev>] [--fetch <path>]... -- ./<script> [args]...
+Run agent --help for all commands.
+
+$ PI_PROJECT=garden agent job run lab-mac missing -- ./build.sh
+exit 1
+--- stderr
+agent: missing is not a repository of garden with commit HEAD
+
+$ agent job ls
+exit 0
+--- stdout
+<ID1> lab-mac status=queued garden app@<SHA> ./build.sh hello
+
+$ agent todo --all
+exit 0
+--- stdout
+jobs: job <ID1> for garden waits for lab-mac to be switched on
+
+$ agent job cancel <ID1>
+exit 0
+--- stdout
+Job <ID1> cancelled
+
+$ agent job cancel <ID2>
+exit 1
+--- stderr
+agent: no job <ID2>
+
+$ agent job ls
+exit 0
+--- stdout
+<ID1> lab-mac status=cancelled garden app@<SHA> ./build.sh hello
+

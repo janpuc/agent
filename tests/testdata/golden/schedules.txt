@@ -1,0 +1,66 @@
+$ agent schedule ls
+exit 0
+--- stdout
+No schedules
+
+$ agent schedule add audit garden 'daily 09:00' 'Check the alerts'
+exit 0
+--- stdout
+audit: daily 09:00 on garden
+
+$ agent schedule add weekly admin weekly mon 08:30 Review access
+exit 0
+--- stdout
+weekly: weekly mon 08:30 on admin
+
+$ agent schedule add every garden every 6h Poll
+exit 0
+--- stdout
+every: every 6h on garden
+
+$ agent schedule add audit garden 'daily 10:00' Again
+exit 1
+--- stderr
+agent: audit: schedule exists, remove it first
+
+$ agent schedule add bad garden hourly Nope
+exit 1
+--- stderr
+agent: Invalid schedule time, write daily HH:MM, weekly mon HH:MM or every Nh
+
+$ agent schedule add notext garden 'daily 09:00'
+exit 1
+--- stderr
+agent: A schedule needs text
+
+$ agent schedule add far field 'daily 09:00' 'Other host'
+exit 1
+--- stderr
+agent: A schedule runs where its project does, so field must be a project of this host
+
+$ agent schedule add ../x garden 'daily 09:00' 'Bad name'
+exit 1
+--- stderr
+agent: Invalid schedule name: ../x
+
+$ agent schedule ls
+exit 0
+--- stdout
+audit daily 09:00 garden last=never Check the alerts
+every every 6h garden last=never Poll
+weekly weekly mon 08:30 admin last=never Review access
+
+$ agent schedule rm every
+exit 0
+
+$ agent schedule rm ../x
+exit 1
+--- stderr
+agent: Invalid schedule name: ../x
+
+$ agent schedule ls
+exit 0
+--- stdout
+audit daily 09:00 garden last=never Check the alerts
+weekly weekly mon 08:30 admin last=never Review access
+

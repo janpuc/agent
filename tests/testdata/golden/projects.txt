@@ -1,0 +1,116 @@
+$ agent ls
+exit 0
+--- stdout
+admin lifecycle=active init=new folder=no rex=no pi=no generation=1 requests=0 host=hub providers= tasks=0
+garden lifecycle=active init=new folder=no rex=no pi=no generation=1 requests=0 host=hub providers= tasks=0
+workbench lifecycle=active init=new folder=no rex=no pi=no generation=1 requests=0 host=hub providers= tasks=0
+
+$ agent garden
+exit 0
+
+$ agent open admin
+exit 0
+
+$ agent ls
+exit 0
+--- stdout
+admin lifecycle=active init=initialized folder=yes rex=session:6 pi=no generation=1 requests=0 host=hub providers= tasks=0
+garden lifecycle=active init=initialized folder=yes rex=session:1 pi=no generation=1 requests=0 host=hub providers= tasks=0
+workbench lifecycle=active init=new folder=no rex=no pi=no generation=1 requests=0 host=hub providers= tasks=0
+
+$ agent up
+exit 0
+
+$ agent restart garden
+exit 0
+--- stdout
+restart requested: garden
+
+$ agent restart all
+exit 0
+--- stdout
+restart requested: no running project agents
+
+$ agent restart all
+exit 0
+--- stdout
+restart requested: garden
+
+$ agent adopt garden
+exit 1
+--- stderr
+agent: garden: already has an initialization record
+
+$ agent ls
+exit 0
+--- stdout
+admin lifecycle=active init=initialized folder=yes rex=session:6 pi=no generation=1 requests=0 host=hub providers= tasks=0
+garden lifecycle=active init=initialized folder=yes rex=session:1 pi=no generation=1 requests=0 restart=pending host=hub providers= tasks=0
+workbench lifecycle=active init=initialized folder=yes rex=session:13 pi=no generation=1 requests=0 host=hub providers= tasks=0
+stray unregistered path=$HOME/Projects/stray
+
+$ agent namespace
+exit 0
+--- stdout
+lab/scratch
+
+$ agent namespace $HOME/Projects/garden
+exit 0
+--- stdout
+lab/garden
+
+$ agent namespace $HOME/Projects/stray
+exit 0
+--- stdout
+lab/scratch
+
+$ agent --register garden tools
+exit 0
+
+$ agent --register garden tools
+exit 1
+--- stderr
+agent: Member already registered: tools
+
+$ agent --register garden ../x
+exit 1
+--- stderr
+agent: Invalid or reserved member name: ../x
+
+$ agent task new admin --slug keep 'Keep me open'
+exit 0
+--- stdout
+admin: task keep opened
+
+$ agent archive admin
+exit 1
+--- stderr
+agent: admin: close open tasks before archiving
+
+$ agent task close admin keep
+exit 0
+--- stdout
+admin: task keep close, folder retained
+
+$ agent archive garden
+exit 0
+
+$ agent ls
+exit 0
+--- stdout
+admin lifecycle=active init=initialized folder=yes rex=session:6 pi=no generation=1 requests=0 host=hub providers= tasks=1
+garden lifecycle=archived init=initialized folder=yes rex=session:1 pi=no generation=1 requests=0 restart=pending host=hub providers= tasks=0
+  tools:branch=main,dirty=no,ahead=unknown
+workbench lifecycle=active init=initialized folder=yes rex=session:13 pi=no generation=1 requests=0 host=hub providers= tasks=0
+stray unregistered path=$HOME/Projects/stray
+
+$ agent garden
+exit 1
+--- stderr
+agent: garden: archived, not starting
+
+$ agent restart garden
+exit 1
+--- stderr
+agent: garden: archived, not taking requests
+

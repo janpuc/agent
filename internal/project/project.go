@@ -4,6 +4,7 @@
 package project
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -28,6 +29,9 @@ type Host struct {
 // own shell command.
 var shellNames = map[string]bool{"fish": true, "bash": true, "sh": true, "zsh": true}
 
+// ErrArchived is Ensure's refusal of an archived project.
+var ErrArchived = errors.New("archived, not starting")
+
 // Ensure opens or starts a project: bootstrap, capacity, member restore and its Rex tabs. It
 // never changes an existing member or workspace.
 func (h Host) Ensure(name string) error {
@@ -41,7 +45,7 @@ func (h Host) Ensure(name string) error {
 		return err
 	}
 	if lifecycle == "archived" {
-		return fmt.Errorf("%s: archived, not starting", name)
+		return fmt.Errorf("%s: %w", name, ErrArchived)
 	}
 	folder, err := workspace.Bootstrap(h.Registry, h.Home, h.Root, name)
 	if err != nil {
@@ -152,33 +156,6 @@ func (h Host) Ensure(name string) error {
 		return err
 	}
 	return h.selectSession(name, sid, windowID)
-}
-
-// Up opens every active project on this host. A project that fails never hides the ones after it,
-// so the failures are collected, reported at the end and returned only after every project was
-// tried.
-func (h Host) Up() error {
-	var failed []string
-	for _, name := range h.Registry.Names(h.Name) {
-		lifecycle, err := h.Registry.Lifecycle(h.Home, name)
-		if err != nil {
-			return err
-		}
-		if lifecycle != "active" {
-			continue
-		}
-		if err := h.Ensure(name); err != nil {
-			if !strings.HasPrefix(err.Error(), name+":") {
-				err = fmt.Errorf("%s: %w", name, err)
-			}
-			fmt.Fprintf(os.Stderr, "agent up: %v\n", err)
-			failed = append(failed, name)
-		}
-	}
-	if len(failed) > 0 {
-		return fmt.Errorf("up failed for %s", strings.Join(failed, ", "))
-	}
-	return nil
 }
 
 // runnerCommand is the launch every pi tab uses.

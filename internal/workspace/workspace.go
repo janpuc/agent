@@ -3,6 +3,8 @@
 package workspace
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,7 @@ import (
 	"syscall"
 
 	"github.com/janpuc/agent/internal/registry"
+	"github.com/janpuc/agent/internal/safefs"
 )
 
 // Generation is the project's current generation. A workspace without the file is generation 1.
@@ -49,7 +52,8 @@ func runningAt(state string) bool {
 	if _, err := os.Stat(path); err != nil {
 		return false
 	}
-	lock, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o644)
+	// No O_CREATE: a probe must never recreate a lock removed after the Stat.
+	lock, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0)
 	if err != nil {
 		return false
 	}
@@ -86,6 +90,52 @@ func ProjectLock(home, name string) (*os.File, error) {
 		return nil, err
 	}
 	return lock, nil
+}
+
+// QueueDurable writes name with data in the folder existing/rel below top. top is the trusted
+// anchor. The folders of existing must be there, the folders of rel are created when missing.
+// Each folder from top down is opened without following a symlink and synced after its child is
+// opened, the file goes through an exclusive temporary file that is synced before the rename,
+// and the folder is synced after it. Once it returns the file survives a crash. Only a write
+// with an explicit action id needs this, a plain one keeps AtomicWrite.
+func QueueDurable(top, existing, rel, name string, data []byte) error {
+	anchor, err := safefs.OpenAnchor(top)
+	if err != nil {
+		return err
+	}
+	defer anchor.Close()
+	base, err := anchor.Walk(existing, false, true, 0)
+	if err != nil {
+		return err
+	}
+	defer base.Close()
+	dir, err := base.Walk(rel, true, true, 0o700)
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	var random [6]byte
+	rand.Read(random[:])
+	temp := name + "." + hex.EncodeToString(random[:]) + ".tmp"
+	file, err := dir.Open(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(data)
+	if err == nil {
+		err = safefs.Sync(file)
+	}
+	if closeErr := file.Close(); err == nil {
+		err = closeErr
+	}
+	if err == nil {
+		err = dir.Rename(temp, name)
+	}
+	if err != nil {
+		dir.Remove(temp)
+		return err
+	}
+	return dir.Sync()
 }
 
 // AtomicWrite writes a temporary file beside path and renames it over path.

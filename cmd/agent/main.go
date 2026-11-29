@@ -17,14 +17,11 @@ import (
 	"github.com/janpuc/agent/internal/dispatch"
 	"github.com/janpuc/agent/internal/doctor"
 	"github.com/janpuc/agent/internal/jobs"
-	"github.com/janpuc/agent/internal/notes"
-	"github.com/janpuc/agent/internal/project"
+	"github.com/janpuc/agent/internal/ops"
 	"github.com/janpuc/agent/internal/registry"
 	"github.com/janpuc/agent/internal/requests"
-	"github.com/janpuc/agent/internal/rex"
 	"github.com/janpuc/agent/internal/runner"
 	"github.com/janpuc/agent/internal/schedule"
-	"github.com/janpuc/agent/internal/watch"
 	"github.com/janpuc/agent/internal/workspace"
 )
 
@@ -62,6 +59,9 @@ Schedule, run by agent watch every 10 minutes
   schedule rm <name>    Delete a schedule                          agent schedule rm audit
   <when> is daily HH:MM, weekly mon HH:MM or every Nh, in Europe/Warsaw time.
 
+Preview
+  ui --fixtures [--port 8791]  Read-only cockpit on loopback    agent ui --fixtures
+
 Tasks
   task new [project] <TICKET|--slug slug> <brief>  Open a task      agent task new home --slug audit "Audit speakers"
   task new [project] --wait <TICKET|--slug slug>  Open, paste brief  agent task new home --wait HA-124
@@ -82,14 +82,41 @@ Scratch
   scratch restart <id>  Resume the same scratch task session    agent scratch restart tidy
 
 Inside a project, task commands may omit the project. Close never deletes files.
+agent --json <command> prints one JSON document per cli.schema.json, with the same exit code.
 Pi commands: /rotate checkpoints a project, /inbox lists requests, /reload reloads Pi.
 `
 
 func main() {
-	if err := run(os.Args[1:]); err != nil {
+	args := os.Args[1:]
+flags:
+	for len(args) > 0 {
+		switch {
+		case args[0] == "--json":
+			jsonOutput, args = true, args[1:]
+		case args[0] == "--action-id" && len(args) > 1:
+			// A second --action-id would silently replace the first, so it is a usage error.
+			actionRepeated = actionRepeated || actionSet
+			actionSet, actionID, args = true, args[1], args[2:]
+		case args[0] == "--action-id":
+			// A missing value is an empty id, refused below.
+			actionSet, args = true, args[1:]
+		default:
+			break flags
+		}
+	}
+	command = commandID(args)
+	err := run(args)
+	if errors.Is(err, errReplayed) {
+		err = emitReplay()
+	}
+	if err != nil {
 		var status exitStatus
 		if errors.As(err, &status) {
 			os.Exit(status.code)
+		}
+		if jsonOutput {
+			emitError(err)
+			os.Exit(1)
 		}
 		fmt.Fprintf(os.Stderr, "agent: %v\n", err)
 		if usageError(err) {
@@ -116,9 +143,20 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	// The id is checked first, so help never hides a malformed one.
+	if actionSet && (actionRepeated || !ops.ValidActionID(actionID) || !ops.Mutation(command)) {
+		return errActionID
+	}
 	if helpRequest(args) {
-		fmt.Print(helpText)
-		return nil
+		return printHelp()
+	}
+	// An internal form never runs with --json, as nothing reads its output as a document.
+	if jsonOutput && command == "internal" {
+		return errNoJSON
+	}
+	// The fixture preview is standalone: it reads no registry or host state.
+	if len(args) > 0 && args[0] == "ui" {
+		return uiEntry(args)
 	}
 	// A launch-open without its project is a usage error like any other.
 	if len(args) >= 2 && args[0] == "--launch" && args[1] == "open" && len(args) != 3 {
@@ -157,10 +195,13 @@ func run(args []string) error {
 		if err != nil {
 			return err
 		}
-		fmt.Println(ns)
-		return nil
+		return emit(namespaceResult{Namespace: ns}, func() { fmt.Println(ns) })
 	}
 	if reg.IsClient(host) {
+		if jsonOutput || actionID != "" {
+			// Dispatch relays the hub's text, and agent ls may print several hosts' output.
+			return &ops.Error{Code: ops.CodeRefused, Message: "--json and --action-id run on an execution host, laptop dispatch relays text only"}
+		}
 		if isScratchEntry(args) {
 			hub, err := reg.HubSite()
 			if err != nil {
@@ -184,6 +225,8 @@ func run(args []string) error {
 		return requestEntry(home, args, false)
 	case len(args) == 1 && args[0] == "--digest-daily":
 		return digestDaily(home, reg, host)
+	case len(args) == 1 && args[0] == "--prune-actions":
+		return pruneEntry(home, reg, host)
 	case len(args) == 3 && args[0] == "--task-run":
 		return taskRun(home, reg, host, args[1], args[2])
 	case len(args) == 2 && args[0] == "--run":
@@ -199,8 +242,7 @@ func run(args []string) error {
 		switch command[0] {
 		case "task":
 			if len(command) == 1 || command[1] == "-h" || command[1] == "--help" {
-				fmt.Print(helpText)
-				return nil
+				return printHelp()
 			}
 			return taskEntry(home, command)
 		case "scratch":
@@ -210,7 +252,7 @@ func run(args []string) error {
 			if err != nil {
 				return err
 			}
-			return jobs.Entry(reg, home, host, root, command[1:])
+			return jobEntry(ops.NewHost(reg, home, host, root), command[1:])
 		case "ask", "reply":
 			return requestEntry(home, command, false)
 		case "todo":
@@ -289,6 +331,8 @@ func mainEndpoint(home string) error {
 		return overview(home, []string{"ls"})
 	}
 	if operation == "agent restart all" {
+		// The endpoint is an internal form, so the restart it runs names its op itself.
+		command = "restart"
 		return projectEntry(home, []string{"restart", "all"})
 	}
 	// No TTY: chezmoi scripts that need sudo fail and wait for the operator's local apply.
@@ -350,29 +394,78 @@ func requestEntry(home string, args []string, clientOperator bool) error {
 	case "--fetch-replies":
 		return requests.FetchReplies(reg, home, host, root)
 	}
-	if err := validateProjects(reg, home, host); err != nil {
+	h := ops.NewHost(reg, home, host, root)
+	// With --action-id the check of lifecycle state runs after the lookup, so a done action replays.
+	if actionSet {
+		h.Preflight = h.ValidateProjects
+	} else if err := h.ValidateProjects(); err != nil {
 		return err
 	}
+	caller := callerFromEnv()
 	if args[0] == "ask" {
 		if len(args) < 3 {
 			return errors.New("Usage: agent ask <project> <text>")
 		}
-		return requests.Ask(reg, home, host, root, args[1], strings.Join(args[2:], " "), clientOperator)
+		// Outside a Pi session the workspace the command runs in names the sender. The laptop
+		// client sends as the operator and has neither.
+		sender := caller.Project
+		if sender == "" && !clientOperator {
+			sender = requests.SenderInCwd(reg, host, root)
+		}
+		caller.Sender, caller.Operator = sender, clientOperator
+		sent, err := execute[ops.Sent](h, caller, "ask", ops.Ask{Target: args[1], Text: strings.Join(args[2:], " ")})
+		if err != nil {
+			return err
+		}
+		return emit(sent, func() { fmt.Printf("%s: request %s\n", sent.To, sent.ID) })
 	}
 	if len(args) < 4 {
 		return errors.New("Usage: agent reply <project> <id> <text> [--needs-jan]")
 	}
 	// --needs-jan marks a reply that cannot complete without the operator. It is the last word,
 	// so it is never part of the text it follows.
-	words, outcome := args[3:], requests.OutcomeDone
+	words, needsJan := args[3:], false
 	if len(words) > 0 && words[len(words)-1] == "--needs-jan" {
-		words, outcome = words[:len(words)-1], requests.OutcomeNeedsJan
+		words, needsJan = words[:len(words)-1], true
 	}
-	project := args[1]
-	if _, ok := reg.Projects[project]; !ok || reg.ProjectHost(project) != host {
-		return errors.New("Replies must originate on this project's host")
+	sent, err := execute[ops.Sent](h, caller, "reply", ops.Reply{Project: args[1], Request: args[2], Text: strings.Join(words, " "), NeedsJan: needsJan})
+	if err != nil {
+		return err
 	}
-	return requests.Reply(reg, home, host, root, project, args[2], strings.Join(words, " "), outcome)
+	return emit(sent, func() { fmt.Printf("%s: reply %s to request %s\n", sent.To, sent.ID, sent.InReplyTo) })
+}
+
+// callerFromEnv is the project and task of the Pi session the command runs in, if any.
+func callerFromEnv() ops.Caller {
+	return ops.Caller{Project: os.Getenv("PI_PROJECT"), Task: os.Getenv("PI_TASK")}
+}
+
+// hostOps loads the registry and returns this execution host for ops, after the checks every
+// workspace command makes: a registered host and valid project names and lifecycles.
+func hostOps(home string) (ops.Host, error) {
+	reg, err := registry.Load(home)
+	if err != nil {
+		return ops.Host{}, err
+	}
+	host, err := registry.HostName()
+	if err != nil {
+		return ops.Host{}, err
+	}
+	hostPath(home)
+	if _, ok := reg.Hosts[host]; !ok {
+		return ops.Host{}, fmt.Errorf("Host %s is not registered as an execution host", host)
+	}
+	h := ops.NewHost(reg, home, host, "")
+	// With --action-id a check of lifecycle state runs after the lookup, so a done action replays.
+	if actionSet {
+		h.Preflight = h.ValidateProjects
+	} else if err := h.ValidateProjects(); err != nil {
+		return ops.Host{}, err
+	}
+	if h.Root, err = reg.Root(home, host); err != nil {
+		return ops.Host{}, err
+	}
+	return h, nil
 }
 
 // projectCommand strips one --launch prefix from the arguments of a workspace command. The
@@ -404,50 +497,21 @@ func isProjectEntry(args []string) bool {
 
 // taskEntry runs the task commands on this host.
 func taskEntry(home string, args []string) error {
-	reg, err := registry.Load(home)
-	if err != nil {
-		return err
-	}
-	host, err := registry.HostName()
-	if err != nil {
-		return err
-	}
-	hostPath(home)
-	if _, ok := reg.Hosts[host]; !ok {
-		return fmt.Errorf("Host %s is not registered as an execution host", host)
-	}
-	if err := validateProjects(reg, home, host); err != nil {
-		return err
-	}
-	root, err := reg.Root(home, host)
+	h, err := hostOps(home)
 	if err != nil {
 		return err
 	}
 	command, _ := projectCommand(args)
-	hostWork := project.Host{Registry: reg, Home: home, Name: host, Root: root}
-	return hostWork.Tasks(reg.Defaults.Tasks, command[1:])
+	return tasks(h, callerFromEnv(), command[1:])
 }
 
 // ticketEntry brings up or opens the task for a bare ticket id on this host.
 func ticketEntry(home, id string) error {
-	reg, err := registry.Load(home)
+	h, err := hostOps(home)
 	if err != nil {
 		return err
 	}
-	host, err := registry.HostName()
-	if err != nil {
-		return err
-	}
-	hostPath(home)
-	if err := validateProjects(reg, home, host); err != nil {
-		return err
-	}
-	root, err := reg.Root(home, host)
-	if err != nil {
-		return err
-	}
-	hostWork := project.Host{Registry: reg, Home: home, Name: host, Root: root}
-	return hostWork.Ticket(reg.Defaults.Tasks, id)
+	return ticket(h, callerFromEnv(), id)
 }
 
 // isScratchEntry reports whether args name a scratch command.
@@ -458,32 +522,12 @@ func isScratchEntry(args []string) bool {
 
 // scratchEntry runs the scratch commands on this host against the host's scratch project.
 func scratchEntry(home string, args []string) error {
-	reg, err := registry.Load(home)
-	if err != nil {
-		return err
-	}
-	host, err := registry.HostName()
+	h, err := hostOps(home)
 	if err != nil {
 		return err
 	}
 	command, _ := projectCommand(args)
-	hostPath(home)
-	if _, ok := reg.Hosts[host]; !ok {
-		return fmt.Errorf("Host %s is not registered as an execution host", host)
-	}
-	if err := validateProjects(reg, home, host); err != nil {
-		return err
-	}
-	root, err := reg.Root(home, host)
-	if err != nil {
-		return err
-	}
-	scratch, err := reg.ScratchProject(host)
-	if err != nil {
-		return err
-	}
-	hostWork := project.Host{Registry: reg, Home: home, Name: host, Root: root}
-	return hostWork.Scratch(scratch, reg.Defaults.Tasks, command[1:])
+	return scratch(h, command[1:])
 }
 
 // clientScratch runs the scratch command on the hub, where the scratch project lives. It is sent
@@ -510,22 +554,7 @@ func quoteWord(word string) string {
 
 // projectEntry runs the workspace lifecycle commands on this host.
 func projectEntry(home string, args []string) error {
-	reg, err := registry.Load(home)
-	if err != nil {
-		return err
-	}
-	host, err := registry.HostName()
-	if err != nil {
-		return err
-	}
-	hostPath(home)
-	if _, ok := reg.Hosts[host]; !ok {
-		return fmt.Errorf("Host %s is not registered as an execution host", host)
-	}
-	if err := validateProjects(reg, home, host); err != nil {
-		return err
-	}
-	root, err := reg.Root(home, host)
+	h, err := hostOps(home)
 	if err != nil {
 		return err
 	}
@@ -533,32 +562,73 @@ func projectEntry(home string, args []string) error {
 	if len(command) > 1 && command[0] == "open" {
 		command = command[1:]
 	}
-	hostWork := project.Host{Registry: reg, Home: home, Name: host, Root: root}
 	if command[0] == "adopt" || command[0] == "archive" {
-		if len(command) != 2 || !onHost(reg, host, command[1]) {
+		// With --action-id the op checks that this host owns the project, after the lookup.
+		if len(command) != 2 || !actionSet && !h.Owns(command[1]) {
 			return fmt.Errorf("Usage: agent %s <registered-project>", command[0])
 		}
 		if command[0] == "archive" {
-			return hostWork.Archive(command[1])
+			archived, err := execute[ops.Archived](h, callerFromEnv(), "archive", ops.ProjectRef{Project: command[1]})
+			if err != nil {
+				return err
+			}
+			return emit(archived, func() {})
 		}
-		return hostWork.Adopt(command[1])
+		adopted, err := execute[ops.Adopted](h, callerFromEnv(), "adopt", ops.ProjectRef{Project: command[1]})
+		text := func() {
+			fmt.Printf("%s: workspace dirty=%s\n", adopted.Project, yesNo(adopted.Dirty))
+			for _, repository := range adopted.Repositories {
+				fmt.Printf("%s\n", repository)
+			}
+		}
+		switch {
+		case err == nil:
+			return emit(adopted, text)
+		case adopted.Project == "":
+			return err
+		case jsonOutput:
+			return partial{err, adopted}
+		}
+		text()
+		return err
 	}
 	if command[0] == "restart" {
 		if len(command) != 2 {
 			return errors.New("Usage: agent restart <project>|all")
 		}
-		return hostWork.Restart(command[1])
+		restarted, err := execute[ops.RestartRequested](h, callerFromEnv(), "restart", ops.ProjectRef{Project: command[1]})
+		if err != nil {
+			return err
+		}
+		return emit(restarted, func() {
+			if len(restarted.Projects) == 0 {
+				fmt.Println("restart requested: no running project agents")
+				return
+			}
+			fmt.Println("restart requested: " + strings.Join(restarted.Projects, ", "))
+		})
 	}
 	if len(command) != 1 {
 		return errors.New("Usage: agent <project>|up|ls|archive <project>|adopt <project>|restart <project>|all")
 	}
 	if command[0] == "up" {
-		return hostWork.Up()
+		result, err := execute[ops.UpResult](h, callerFromEnv(), "up", ops.NoArgs{})
+		if jsonOutput {
+			if err != nil {
+				return partial{err, result}
+			}
+			return emit(result, nil)
+		}
+		for _, failure := range result.Failed {
+			fmt.Fprintf(os.Stderr, "agent up: %s\n", failure.Message)
+		}
+		return err
 	}
-	if !onHost(reg, host, command[0]) {
-		return fmt.Errorf("Unknown project: %s", command[0])
+	opened, err := execute[ops.ProjectOpened](h, callerFromEnv(), "open", ops.ProjectRef{Project: command[0]})
+	if err != nil {
+		return err
 	}
-	return hostWork.Ensure(command[0])
+	return emit(opened, func() {})
 }
 
 // watchEntry runs the one pass watchdog outside Rex. It prints what it does, and with --dry-run it
@@ -591,7 +661,17 @@ func watchEntry(home string, args []string) error {
 	if err != nil {
 		return err
 	}
-	return watch.Once(project.Host{Registry: reg, Home: home, Name: host, Root: root}, dryRun, os.Stdout)
+	h := ops.NewHost(reg, home, host, root)
+	if !jsonOutput {
+		// The text form prints each line as the pass reaches it.
+		_, err := h.Watch(dryRun, os.Stdout)
+		return err
+	}
+	watched, err := h.Watch(dryRun, nil)
+	if err != nil {
+		return partial{err, watched}
+	}
+	return emit(watched, nil)
 }
 
 // doctorEntry lints the active projects of this host read only: the notes contract, the mandatory
@@ -616,11 +696,15 @@ func doctorEntry(home string, args []string) error {
 	if err != nil {
 		return err
 	}
-	problems, err := doctor.Run(project.Host{Registry: reg, Home: home, Name: host, Root: root}, only, os.Stdout)
+	report, err := ops.NewHost(reg, home, host, root).Doctor(only)
 	if err != nil {
 		return err
 	}
-	if problems > 0 {
+	if err := emit(report, func() { doctor.Print(report, os.Stdout) }); err != nil {
+		return err
+	}
+	// Problems fail the command in both forms, so a script sees them in the exit status.
+	if report.Problems > 0 {
 		return exitStatus{1}
 	}
 	return nil
@@ -640,56 +724,33 @@ func scheduleEntry(home string, args []string) error {
 	if _, ok := reg.Hosts[host]; !ok {
 		return fmt.Errorf("Host %s is not registered as an execution host", host)
 	}
-	if err := validateProjects(reg, home, host); err != nil {
+	h := ops.NewHost(reg, home, host, "")
+	if actionSet {
+		h.Preflight = h.ValidateProjects
+	} else if err := h.ValidateProjects(); err != nil {
 		return err
 	}
 	switch {
 	case len(args) == 2 && args[1] == "ls":
 		return listSchedules(home)
 	case len(args) == 3 && args[1] == "rm":
-		if !registry.ValidName(args[2]) {
-			return fmt.Errorf("Invalid schedule name: %s", args[2])
+		removed, err := execute[ops.ScheduleChanged](h, callerFromEnv(), "schedule.rm", ops.ScheduleRef{Name: args[2]})
+		if err != nil {
+			return err
 		}
-		return schedule.Remove(home, args[2])
+		return emit(removed, func() {})
 	case len(args) >= 4 && args[1] == "add":
-		return addSchedule(reg, home, host, args[2], args[3], args[4:])
+		// The cadence may arrive as one quoted argument or as its words, so a person who forgets
+		// the quotes still writes a schedule. A cadence that does not parse reaches ops empty,
+		// which refuses it after the name and project checks.
+		when, text, _ := splitWhen(args[4:])
+		added, err := execute[ops.ScheduleChanged](h, callerFromEnv(), "schedule.add", ops.ScheduleAdd{Name: args[2], Project: args[3], When: when, Text: text})
+		if err != nil {
+			return err
+		}
+		return emit(added, func() { fmt.Printf("%s: %s on %s\n", added.Name, added.When, added.Project) })
 	}
 	return errors.New("Usage: agent schedule add <name> <project> <when> <text>|ls|rm <name>")
-}
-
-// addSchedule stores one timer. The cadence may arrive as one quoted argument or as its words, so
-// a person who forgets the quotes still writes a schedule.
-func addSchedule(reg *registry.Registry, home, host, name, project string, words []string) error {
-	if !registry.ValidName(name) {
-		return fmt.Errorf("Invalid schedule name: %s", name)
-	}
-	if _, ok := reg.Projects[project]; !ok || reg.ProjectHost(project) != host {
-		return fmt.Errorf("A schedule runs where its project does, so %s must be a project of this host", project)
-	}
-	lifecycle, err := reg.Lifecycle(home, project)
-	if err != nil {
-		return err
-	}
-	if lifecycle != "active" {
-		return fmt.Errorf("%s: archived, not taking requests", project)
-	}
-	when, text, ok := splitWhen(words)
-	if !ok {
-		return errors.New("Invalid schedule time, write daily HH:MM, weekly mon HH:MM or every Nh")
-	}
-	if text == "" {
-		return errors.New("A schedule needs text")
-	}
-	if _, err := os.Stat(schedule.Path(home, name)); err == nil {
-		return fmt.Errorf("%s: schedule exists, remove it first", name)
-	}
-	err = schedule.Save(home, schedule.Schedule{Name: name, Project: project, When: when, Text: text,
-		Added: time.Now().UTC().Format(time.RFC3339)})
-	if err != nil {
-		return err
-	}
-	fmt.Printf("%s: %s on %s\n", name, when, project)
-	return nil
 }
 
 // splitWhen takes the cadence off the front of words and returns the text after it. A weekly
@@ -707,61 +768,50 @@ func splitWhen(words []string) (string, string, bool) {
 	return "", "", false
 }
 
-// listSchedules prints one line per schedule, with the slot it last delivered for in Warsaw time.
+// listSchedules prints every schedule with its last delivery.
 func listSchedules(home string) error {
 	schedules, err := schedule.Load(home)
 	if err != nil {
 		return err
 	}
-	if len(schedules) == 0 {
-		fmt.Println("No schedules")
-		return nil
+	if schedules == nil {
+		schedules = []schedule.Schedule{}
 	}
-	for _, s := range schedules {
-		last := "never"
-		if stamp, err := time.Parse(time.RFC3339, s.LastRun); err == nil {
-			last = stamp.In(schedule.Warsaw).Format("2006-01-02 15:04")
-		} else if s.LastRun != "" {
-			last = s.LastRun
+	return emit(scheduleList{Schedules: schedules}, func() {
+		if len(schedules) == 0 {
+			fmt.Println("No schedules")
+			return
 		}
-		fmt.Printf("%s %s %s last=%s %s\n", s.Name, s.When, s.Project, last, shorten(s.Text, todoText))
-	}
-	return nil
+		for _, s := range schedules {
+			last := "never"
+			if stamp, err := time.Parse(time.RFC3339, s.LastRun); err == nil {
+				last = stamp.In(schedule.Warsaw).Format("2006-01-02 15:04")
+			} else if s.LastRun != "" {
+				last = s.LastRun
+			}
+			fmt.Printf("%s %s %s last=%s %s\n", s.Name, s.When, s.Project, last, shorten(s.Text, todoText))
+		}
+	})
 }
 
 // registerEntry adds a member to an initialized workspace for the operator.
 func registerEntry(home string, args []string) error {
-	reg, err := registry.Load(home)
+	h, err := hostOps(home)
 	if err != nil {
-		return err
-	}
-	host, err := registry.HostName()
-	if err != nil {
-		return err
-	}
-	hostPath(home)
-	if _, ok := reg.Hosts[host]; !ok {
-		return fmt.Errorf("Host %s is not registered as an execution host", host)
-	}
-	if err := validateProjects(reg, home, host); err != nil {
 		return err
 	}
 	if len(args) != 3 && len(args) != 4 {
 		return errors.New("Usage: agent --register <project> <member> [url]")
 	}
-	if !onHost(reg, host, args[1]) {
-		return fmt.Errorf("Unknown project: %s", args[1])
-	}
-	root, err := reg.Root(home, host)
-	if err != nil {
-		return err
-	}
 	url := ""
 	if len(args) == 4 {
 		url = args[3]
 	}
-	hostWork := project.Host{Registry: reg, Home: home, Name: host, Root: root}
-	return hostWork.Register(args[1], args[2], url)
+	registered, err := execute[ops.Registered](h, callerFromEnv(), "register", ops.Register{Project: args[1], Member: args[2], URL: url})
+	if err != nil {
+		return err
+	}
+	return emit(registered, func() {})
 }
 
 // onHost reports whether name is a project this execution host runs.
@@ -770,32 +820,10 @@ func onHost(reg *registry.Registry, host, name string) bool {
 	return ok && reg.ProjectHost(name) == host
 }
 
-// reservedNames are project names that would shadow a command.
-var reservedNames = map[string]bool{
-	"up": true, "ls": true, "archive": true, "adopt": true, "ask": true, "reply": true,
-	"restart": true, "task": true, "open": true, "help": true, "todo": true, "digest": true,
-	"scratch": true, "watch": true, "schedule": true, "doctor": true,
-}
-
 // validateProjects refuses project names that shadow a command and broken lifecycles before a
 // request command runs.
 func validateProjects(reg *registry.Registry, home, host string) error {
-	operator, err := reg.Operator()
-	if err != nil {
-		return err
-	}
-	for _, name := range reg.Names(host) {
-		// A project may be called scratch only when it is its host's scratch project, so agent
-		// scratch and agent <project> open the same thing.
-		shadows := reservedNames[name] && !(name == "scratch" && reg.Hosts[host].ScratchProject == name)
-		if !registry.ValidName(name) || shadows || name == operator {
-			return errors.New("Project names must be single path components and not reserved command names or the operator")
-		}
-		if _, err := reg.Lifecycle(home, name); err != nil {
-			return err
-		}
-	}
-	return nil
+	return ops.NewHost(reg, home, host, "").ValidateProjects()
 }
 
 // local loads the registry and checks that this machine is one of its execution hosts.
@@ -826,83 +854,45 @@ func todo(home string, all bool) error {
 	if err != nil {
 		return err
 	}
-	operator, err := reg.Operator()
-	if err != nil {
+	if _, err := reg.Operator(); err != nil {
 		return err
 	}
-	var names []string
-	for _, name := range reg.Names(host) {
-		lifecycle, err := reg.Lifecycle(home, name)
+	h := ops.NewHost(reg, home, host, root)
+	if all {
+		list, err := h.TodoAll()
 		if err != nil {
 			return err
 		}
-		if lifecycle == "active" {
-			names = append(names, name)
-		}
-	}
-	if all {
-		for _, name := range names {
-			for _, question := range notes.PendingApprovals(filepath.Join(root, name)) {
-				fmt.Printf("%s: %s\n", name, question)
+		return emit(list, func() {
+			for _, question := range list.Questions {
+				fmt.Printf("%s: %s\n", question.Project, question.Text)
 			}
-		}
-		for _, line := range jobs.Waiting(home) {
-			fmt.Printf("jobs: %s\n", line)
-		}
-		return nil
+			for _, line := range list.Jobs {
+				fmt.Printf("jobs: %s\n", line)
+			}
+		})
 	}
 	now := time.Now()
-	var items []todoItem
-	for _, name := range names {
-		// STATE.md dates every question in it, as notes.StateMtime explains.
-		written, ok := notes.StateMtime(filepath.Join(root, name))
-		if !ok {
-			continue
-		}
-		for _, question := range notes.PendingApprovals(filepath.Join(root, name)) {
-			items = append(items, todoItem{created: written, project: name, text: question})
-		}
+	list, err := h.Todo(now)
+	if err != nil {
+		return err
 	}
-	for _, waiting := range requests.Outstanding(root, names, operator, now) {
-		items = append(items, todoItem{created: waiting.Created, project: waiting.Project,
-			text: waiting.Text, chain: waiting.Chain, request: waiting.Request, overdue: waiting.Overdue})
-	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if !a.created.Equal(b.created) {
-			return a.created.Before(b.created)
+	return emit(list, func() {
+		for _, item := range list.Items {
+			line := fmt.Sprintf("%-4s %s: %s", age(now, item.Created), item.Project, shorten(item.Text, todoText))
+			var marks []string
+			if item.Overdue {
+				marks = append(marks, "overdue")
+			}
+			if item.Chain != "" {
+				marks = append(marks, item.Chain, "request "+item.Request)
+			}
+			if len(marks) > 0 {
+				line += " (" + strings.Join(marks, ", ") + ")"
+			}
+			fmt.Println(line)
 		}
-		if a.project != b.project {
-			return a.project < b.project
-		}
-		return a.text < b.text
 	})
-	for _, item := range items {
-		line := fmt.Sprintf("%-4s %s: %s", age(now, item.created), item.project, shorten(item.text, todoText))
-		var marks []string
-		if item.overdue {
-			marks = append(marks, "overdue")
-		}
-		if item.chain != "" {
-			marks = append(marks, item.chain, "request "+item.request)
-		}
-		if len(marks) > 0 {
-			line += " (" + strings.Join(marks, ", ") + ")"
-		}
-		fmt.Println(line)
-	}
-	return nil
-}
-
-// todoItem is one line of the needs-Jan list. chain, request and overdue are set for an item that
-// came from an inbox record.
-type todoItem struct {
-	created time.Time
-	project string
-	text    string
-	chain   string
-	request string
-	overdue bool
 }
 
 // todoText is how much of an item's text one line carries, so the line still fits a phone.
@@ -964,7 +954,7 @@ func overview(home string, args []string) error {
 		if len(args) != 1 {
 			return errors.New("usage: agent ls")
 		}
-		return list(home, reg, host, root)
+		return list(ops.NewHost(reg, home, host, root))
 	}
 	hours := 24
 	if len(args) > 2 {
@@ -977,14 +967,15 @@ func overview(home string, args []string) error {
 		}
 		hours = value
 	}
-	text, err := digest.Render(digest.Source{
-		Root:     root,
-		Host:     host,
-		Projects: reg.Names(host),
-		Log:      filepath.Join(registry.StateDir(home), "actions.jsonl"),
-		Hours:    hours,
-		Now:      time.Now(),
-	})
+	h, now := ops.NewHost(reg, home, host, root), time.Now()
+	if jsonOutput {
+		report, err := h.Digest(hours, now)
+		if err != nil {
+			return err
+		}
+		return emit(report, nil)
+	}
+	text, err := h.DigestText(hours, now)
 	if err != nil {
 		return err
 	}
@@ -1052,6 +1043,22 @@ func taskRun(home string, reg *registry.Registry, host, name, task string) error
 }
 
 // digestDaily writes today's digest to the state directory and prints its path.
+// pruneEntry is the maintenance pass of the agent-watch timer: it prunes the action records of
+// explicit ids, so plain agent watch never touches them. A failure goes to its own log and to
+// stderr, and fails the unit, never into the output of watch.
+func pruneEntry(home string, reg *registry.Registry, host string) error {
+	h := ops.NewHost(reg, home, host, "")
+	err := h.PruneActions()
+	if err == nil {
+		return nil
+	}
+	// The error reaches stderr in any case, which the unit's journal keeps when the log cannot open.
+	if logErr := h.LogPrune(fmt.Sprintf("%s prune failed: %v", time.Now().UTC().Format(time.RFC3339), err)); logErr != nil {
+		return fmt.Errorf("action records: prune failed: %w (the prune log: %v)", err, logErr)
+	}
+	return fmt.Errorf("action records: prune failed: %w", err)
+}
+
 func digestDaily(home string, reg *registry.Registry, host string) error {
 	root, err := reg.Root(home, host)
 	if err != nil {
@@ -1080,98 +1087,33 @@ func digestDaily(home string, reg *registry.Registry, host string) error {
 	return nil
 }
 
-// list prints one line per project on this host, then the status of its repositories.
-func list(home string, reg *registry.Registry, host, root string) error {
-	sessions, err := rex.Sessions()
+// list prints agent ls: one line per project of this host with its repositories under it, then
+// the unregistered folders of the workspace root.
+func list(h ops.Host) error {
+	listing, err := h.Projects()
 	if err != nil {
 		return err
 	}
-	names := reg.Names(host)
-	for _, name := range names {
-		folder := filepath.Join(root, name)
-		lifecycle, err := reg.Lifecycle(home, name)
-		if err != nil {
-			return err
-		}
-		record, err := workspace.Initialization(home, root, name)
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(folder)
-		isDir := err == nil && info.IsDir()
-		init := "new"
-		switch {
-		case record != nil && isDir:
-			init = record.State
-		case record != nil:
-			init = "restore-needed"
-		case err == nil:
-			init = "needs-adopt"
-		}
-		session, err := rex.Unique(sessions, name)
-		if err != nil {
-			return err
-		}
-		generation, err := workspace.Generation(folder)
-		if err != nil {
-			return err
-		}
-		inbox, err := requests.Open(filepath.Join(folder, ".agent", "inbox"), name)
-		if err != nil {
-			return err
-		}
-		restart := ""
-		if _, err := os.Stat(filepath.Join(folder, ".agent", "restart-requested")); err == nil {
-			restart = " restart=pending"
-		}
-		taskStatuses, err := workspace.TaskStatuses(folder)
-		if err != nil {
-			return err
-		}
-		tasks := 0
-		for _, status := range taskStatuses {
-			if status != "closed" {
-				tasks++
+	return emit(listing, func() {
+		for _, p := range listing.Projects {
+			rexID, restart := "no", ""
+			if p.Rex != "" {
+				rexID = p.Rex
+			}
+			if p.RestartPending {
+				restart = " restart=pending"
+			}
+			fmt.Printf("%s lifecycle=%s init=%s folder=%s rex=%s pi=%s generation=%d requests=%d%s "+
+				"host=%s providers=%s tasks=%d\n", p.Name, p.Lifecycle, p.Init, yesNo(p.Folder), rexID,
+				yesNo(p.Running), p.Generation, p.Requests, restart, p.Host, strings.Join(p.Providers, ","), p.Tasks)
+			for _, repository := range p.Repositories {
+				fmt.Printf("  %s\n", repository)
 			}
 		}
-		rexID := "no"
-		if session != nil {
-			rexID = session.ID
+		for _, folder := range listing.Unregistered {
+			fmt.Printf("%s unregistered path=%s\n", folder.Name, folder.Path)
 		}
-		fmt.Printf("%s lifecycle=%s init=%s folder=%s rex=%s pi=%s generation=%d requests=%d%s "+
-			"host=%s providers=%s tasks=%d\n", name, lifecycle, init, yesNo(isDir), rexID,
-			yesNo(workspace.Running(folder)), generation, len(inbox), restart, host,
-			providerStatus(reg.Projects[name].Providers.Value), tasks)
-		if !isDir {
-			continue
-		}
-		statuses, err := workspace.RepositoryStatus(folder)
-		if err != nil {
-			return err
-		}
-		for _, status := range statuses {
-			fmt.Printf("  %s\n", status)
-		}
-	}
-	entries, err := os.ReadDir(root)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	registered := map[string]bool{}
-	for _, name := range names {
-		registered[name] = true
-	}
-	for _, entry := range entries {
-		path := filepath.Join(root, entry.Name())
-		if registered[entry.Name()] {
-			continue
-		}
-		if info, err := os.Stat(path); err != nil || !info.IsDir() {
-			continue
-		}
-		fmt.Printf("%s unregistered path=%s\n", entry.Name(), path)
-	}
-	return nil
+	})
 }
 
 // yesNo renders a flag the way the listing shows it.
@@ -1180,22 +1122,6 @@ func yesNo(value bool) string {
 		return "yes"
 	}
 	return "no"
-}
-
-// providerStatus is the project's providers as the listing shows them.
-func providerStatus(providers any) string {
-	list, ok := providers.([]any)
-	if !ok {
-		if providers == nil {
-			return ""
-		}
-		return fmt.Sprint(providers)
-	}
-	names := make([]string, len(list))
-	for i, provider := range list {
-		names[i] = fmt.Sprint(provider)
-	}
-	return strings.Join(names, ",")
 }
 
 // namespace selects the memini namespace for a directory. It never derives a name from a path:
@@ -1247,4 +1173,21 @@ func namespace(home, dir string) (string, error) {
 		return reg.Scratch(h), nil
 	}
 	return reg.Scratch(fallback), nil
+}
+
+// printHelp prints the command guide, with --json as one text field.
+func printHelp() error {
+	return emit(helpResult{Text: helpText}, func() { fmt.Print(helpText) })
+}
+
+type helpResult struct {
+	Text string `json:"text"`
+}
+
+type namespaceResult struct {
+	Namespace string `json:"namespace"`
+}
+
+type scheduleList struct {
+	Schedules []schedule.Schedule `json:"schedules"`
 }

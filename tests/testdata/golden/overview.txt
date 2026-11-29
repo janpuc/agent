@@ -1,0 +1,79 @@
+$ agent digest
+exit 0
+--- stdout
+# hub digest, last 24 hours to <CLOCK>
+
+Nothing committed, pushed or overridden.
+
+$ agent doctor
+exit 1
+--- stdout
+admin
+  workspace missing
+garden
+  workspace missing
+workbench
+  workspace missing
+host hub
+  standards: manifest.json is missing
+4 problems in 3 projects
+
+$ agent digest
+exit 0
+--- stdout
+# hub digest, last 24 hours to <CLOCK>
+
+## admin
+- commit admin <SHORT> Initialize project workspace
+
+## garden
+- commit garden <SHORT> Initialize project workspace
+
+$ agent digest 48
+exit 0
+--- stdout
+# hub digest, last 48 hours to <CLOCK>
+
+## admin
+- commit admin <SHORT> Initialize project workspace
+
+## garden
+- commit garden <SHORT> Initialize project workspace
+
+$ agent doctor garden
+exit 1
+--- stdout
+host hub
+  standards: manifest.json is missing
+1 problem in 0 projects
+
+$ agent doctor
+exit 1
+--- stdout
+workbench
+  workspace missing
+host hub
+  standards: manifest.json is missing
+2 problems in 1 project
+
+$ agent watch --dry-run
+exit 0
+--- stdout
+admin: runner dead, would start it
+garden: runner dead, would start it
+workbench: runner dead, would start it
+
+$ agent watch
+exit 0
+--- stdout
+admin: runner started
+garden: runner started
+workbench: runner started
+
+$ agent watch
+exit 0
+--- stdout
+admin: runner dead, started <STAMP>, inside the 10m0s interval
+garden: runner dead, started <STAMP>, inside the 10m0s interval
+workbench: runner dead, started <STAMP>, inside the 10m0s interval
+
