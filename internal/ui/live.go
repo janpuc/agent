@@ -302,6 +302,23 @@ func (h *liveHandler) serveStaticAsset(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
+	// Content-hashed Vite assets carry no private data and are immutable across loads.
+	// Root HTML, sw.js, theme.js and all API routes remain Cache-Control: no-store.
+	if strings.HasPrefix(staticPath, "assets/") {
+		w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	}
+	if isCompressibleAsset(staticPath) {
+		w.Header().Add("Vary", "Accept-Encoding")
+		if r.Method == http.MethodGet && len(data) >= minGzipBytes && acceptsGzip(r) {
+			if gz, ok := gzipStaticAsset(staticPath, data); ok {
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+				w.WriteHeader(http.StatusOK)
+				_, _ = w.Write(gz)
+				return
+			}
+		}
+	}
 	http.ServeContent(w, r, path.Base(staticPath), time.Time{}, bytes.NewReader(data))
 }
 

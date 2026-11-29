@@ -416,11 +416,22 @@ func writeJSON(w http.ResponseWriter, r *http.Request, status int, value any) {
 		writeError(w, r, http.StatusInternalServerError, "bad_request", "The fixture could not be encoded.")
 		return
 	}
+	data = append(data, '\n')
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Add("Vary", "Accept-Encoding")
+	if r.Method != http.MethodHead && len(data) >= minGzipBytes && acceptsGzip(r) {
+		if gz, ok := gzipBytes(data); ok {
+			w.Header().Set("Content-Encoding", "gzip")
+			w.Header().Set("Content-Length", strconv.Itoa(len(gz)))
+			w.WriteHeader(status)
+			_, _ = w.Write(gz)
+			return
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(status)
 	if r.Method != http.MethodHead {
 		_, _ = w.Write(data)
-		_, _ = w.Write([]byte("\n"))
 	}
 }
 
