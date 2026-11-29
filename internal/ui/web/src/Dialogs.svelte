@@ -2,7 +2,7 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
-  import { focus, live, rooms } from './api';
+  import { focus, live, refreshRoom, rooms } from './api';
   import { ageLabel, captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
   import type { Pool } from './types';
   import type { ProjectDetail, Snapshot } from './types';
@@ -57,8 +57,8 @@
     {title:'Go to Needs you',description:'Waiting tasks and open decisions',goTo:'needs'},
     {title:'Go to Today',description:'Schedules across all projects',goTo:'today'},
     {title:'Open projects',description:'Browse and chat with projects',goTo:'projects'},
-    {title:'Search conversations',description:'Find turns in loaded chats',dialog:'search'},
-    {title:'Usage and session health',description:'Shared pools and generation',dialog:'health'}
+    {title:'Search conversations',description:'Find turns in recent chats',dialog:'search'},
+    {title:'Go to Usage',description:'How much of each subscription is used',goTo:'usage'}
   ];
   let available = $derived($live ? liveCommands : commands);
   let matches = $derived(query.trim() ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())) : available.slice(0, 6));
@@ -69,6 +69,16 @@
     .sort((a, b) => b.message.at.localeCompare(a.message.at) || a.page.id.localeCompare(b.page.id) || a.message.id.localeCompare(b.message.id))
     .slice(0, 12));
 
+  // Search covers the latest page of every project chat and of every chat opened on this device.
+  // Each page is one cheap read, so opening the dialog loads the project chats not loaded yet.
+  let indexing = $state(false);
+  function loadIndex() {
+    if (!$live || indexing) return;
+    const missing = snapshot.projects.flatMap(p => p.conversationId && !$rooms[p.conversationId] ? [p.conversationId] : []);
+    if (!missing.length) return;
+    indexing = true;
+    void Promise.allSettled(missing.map(id => refreshRoom(id))).finally(() => indexing = false);
+  }
   function activate(item: typeof commands[number] | undefined) {
     if (!item) return;
     if (item.dialog) { openDialog(item.dialog); return; }
@@ -118,7 +128,8 @@
 </Dialog>
 
 <Dialog id="search" title="Search conversations" phone>
-  <label><span class="sr-only">Search term</span><input type="search" placeholder="Word or phrase" bind:value={search}></label>
+  <!-- svelte-ignore a11y_autofocus (Opening search moves focus to its field so the first keystroke counts.) -->
+  <label><span class="sr-only">Search term</span><input type="search" placeholder="Word or phrase" bind:value={search} autofocus onfocus={loadIndex}></label>
   {#if search.trim()}<p class="meta" role="status">{countLabel(found.length, $live ? 'match' : 'example match', $live ? 'matches' : 'example matches')}</p>{/if}
   <ul class="list">
     {#each found as {page,message} (page.id + message.id)}
@@ -128,7 +139,7 @@
         <span class="clamp-3 body-sm">{snippet(text, search.trim())}</span>
         <span class="meta spread"><span>{page.title}</span><time datetime={message.at}>{timeLabel(message.at)}</time></span>
       </a></li>
-    {:else}<li><p class="meta">{search.trim() ? 'No matching turns. Try a different term.' : 'Searches the chats opened on this device.'}</p></li>{/each}
+    {:else}<li><p class="meta">{search.trim() ? (indexing ? 'Loading project chats' : 'No matching turns. Try a different term.') : $live ? 'Searches the latest 30 turns of every project chat and the task chats opened on this device.' : 'Searches the chats opened on this device.'}</p></li>{/each}
   </ul>
 </Dialog>
 
@@ -284,6 +295,8 @@
 </Dialog>
 {/if}
 
+<!-- Live mode shows usage as a page and the model as a read only label. These two stay fixture previews. -->
+{#if !$live}
 <Dialog id="health" title="Usage and session health" phone>
   {#if usage}
     <div class="stack">
@@ -319,9 +332,10 @@
   <ul class="list">
     {#if initialModel}<li class="card spread"><span>{initialModel}</span><span class="status pass">Active</span></li>
     {:else}<li><p class="meta">No active model was reported.</p></li>{/if}
-    {#if !$live}<li class="card spread"><span>DeepSeek Flash</span><span class="count">Later</span></li>{/if}
+    <li class="card spread"><span>DeepSeek Flash</span><span class="count">Later</span></li>
   </ul>
 </Dialog>
+{/if}
 
 {#if !$live}
 <Dialog id="lease" title="Terminal control preview">
