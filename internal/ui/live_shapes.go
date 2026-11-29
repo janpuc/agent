@@ -116,8 +116,70 @@ type uiHostUsage struct {
 
 type uiNote struct {
 	ID       string `json:"id"`
-	Name     string `json:"name"`
+	Title    string `json:"title"`
+	Name     string `json:"name,omitempty"`
 	Markdown string `json:"markdown"`
+}
+
+type uiRequest struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Status  string `json:"status"`
+	Title   string `json:"title"`
+	Summary string `json:"summary"`
+	At      string `json:"at"`
+}
+
+func (h *liveHandler) liveNotes(project string) []uiNote {
+	raw, err := view.ListProjectNotes(h.vh, project)
+	if err != nil || len(raw) == 0 {
+		return []uiNote{}
+	}
+	out := make([]uiNote, 0, len(raw))
+	for _, n := range raw {
+		title := n.Name
+		if strings.HasPrefix(n.ID, "notes/knowledge/") {
+			title = strings.TrimSuffix(n.Name, ".md")
+		}
+		out = append(out, uiNote{
+			ID:       safeID(n.ID),
+			Title:    retained(title, 80),
+			Name:     n.Name,
+			Markdown: clipTitle(n.Content, 2400),
+		})
+	}
+	return out
+}
+
+func (h *liveHandler) liveRequests(project string) []uiRequest {
+	raw := view.ListProjectRequests(h.vh, project, 15)
+	if len(raw) == 0 {
+		return []uiRequest{}
+	}
+	out := make([]uiRequest, 0, len(raw))
+	for _, r := range raw {
+		title := r.From
+		if r.Task != "" {
+			title = "task " + r.Task
+		} else if r.Kind == "reply" {
+			title = "Reply from " + r.From
+		} else if r.Kind == "request" {
+			title = "From " + r.From
+		}
+		status := r.Status
+		if status != "new" && status != "accepted" && status != "done" {
+			status = "accepted"
+		}
+		out = append(out, uiRequest{
+			ID:      safeID(r.ID),
+			Kind:    retained(r.Kind, 24),
+			Status:  status,
+			Title:   retained(title, 80),
+			Summary: retained(r.Text, 120),
+			At:      stamp(r.Created),
+		})
+	}
+	return out
 }
 
 type uiReceipt struct {
@@ -413,7 +475,7 @@ func taskColumn(status string, waiting bool) string {
 	}
 }
 
-func taskStatus(column string) string {
+func taskStatus(column string, running bool) string {
 	switch column {
 	case "needs-you":
 		return "waiting"
@@ -422,6 +484,9 @@ func taskStatus(column string) string {
 	case "closed":
 		return "stopped"
 	default:
+		if !running {
+			return "idle"
+		}
 		return "working"
 	}
 }
@@ -451,6 +516,7 @@ func (h *liveHandler) liveTasks(project string) ([]uiTask, int) {
 			waiting[a.ConversationID] = true
 		}
 	}
+	folder := filepath.Join(h.vh.Root, project)
 	list := make([]uiTask, 0, len(tasks))
 	open := 0
 	for _, t := range tasks {
@@ -466,7 +532,8 @@ func (h *liveHandler) liveTasks(project string) ([]uiTask, int) {
 		if ws.ValidTicket(t.Ticket) {
 			summary = t.Ticket + ", " + summary
 		}
-		list = append(list, uiTask{ID: t.ID, Title: clipTitle(t.Title, 72), Status: taskStatus(column), Column: column, Summary: summary, ConversationID: id})
+		running := column != "closed" && ws.RunningTask(folder, t.ID)
+		list = append(list, uiTask{ID: t.ID, Title: clipTitle(t.Title, 72), Status: taskStatus(column, running), Column: column, Summary: summary, ConversationID: id})
 	}
 	return list, open
 }

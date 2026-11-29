@@ -3,8 +3,8 @@ package view
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/janpuc/agent/internal/registry"
@@ -37,11 +37,24 @@ type TaskSummary struct {
 
 // NoteRecord is a note file the cockpit may display.
 type NoteRecord struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Content  string `json:"content"`
-	TaskID   string `json:"taskId,omitempty"`
-	Project  string `json:"project"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Content string `json:"content"`
+	TaskID  string `json:"taskId,omitempty"`
+	Project string `json:"project"`
+}
+
+// RequestRecord is the typed allowlist for one item in a project's .agent/inbox/.
+type RequestRecord struct {
+	ID        string `json:"id"`
+	From      string `json:"from"`
+	To        string `json:"to"`
+	Kind      string `json:"kind"`
+	Task      string `json:"task,omitempty"`
+	InReplyTo string `json:"inReplyTo,omitempty"`
+	Status    string `json:"status"`
+	Created   string `json:"created"`
+	Text      string `json:"text"`
 }
 
 // Host is the execution host that the cockpit reads data for.
@@ -52,50 +65,48 @@ type Host struct {
 	Root     string
 }
 
-// ListProjects returns every project on this host. Fields outside the allowlist are never
-// serialised.
+// ListProjects returns every project on this host. Archived status checks both the registry and
+// ~/.local/state/agents/lifecycle/<project>, and running status checks the flock on run.lock
+// rather than mere file existence.
 func ListProjects(h Host) ([]ProjectSummary, error) {
 	projects := make([]ProjectSummary, 0, len(h.Registry.Projects))
-	for name, project := range h.Registry.Projects {
+	for name := range h.Registry.Projects {
 		if h.Registry.ProjectHost(name) != h.Name {
 			continue
 		}
 		summary := ProjectSummary{
-			ID:          name,
-			Name:        name,
-			Host:        h.Name,
+			ID:   name,
+			Name: name,
+			Host: h.Name,
 		}
-		if project.Lifecycle == "archived" {
+		lifecycle, err := h.Registry.Lifecycle(h.Home, name)
+		if err == nil && lifecycle == "archived" {
 			summary.Status = "archived"
 			projects = append(projects, summary)
 			continue
 		}
 		summary.Status = "active"
-		// Check whether a Pi session may be running.
 		folder := filepath.Join(h.Root, name)
-		state := filepath.Join(folder, ".agent")
-		if _, err := os.Stat(filepath.Join(state, "run.lock")); err == nil {
+		if workspace.Running(folder) {
 			summary.Status = "working"
 		}
-		// Count open tasks.
-		taskCount := 0
-		tasksDir := filepath.Join(folder, "tasks")
-		if entries, err := os.ReadDir(tasksDir); err == nil {
-			for _, entry := range entries {
-				if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-					continue
+		if anchor, err := NewAnchor(folder); err == nil {
+			if entries, err := anchor.ReadDir("tasks"); err == nil {
+				for _, entry := range entries {
+					if entry.IsDir() && (workspace.ValidTicket(entry.Name()) || workspace.ValidSlug(entry.Name())) {
+						summary.HasTask = true
+						break
+					}
 				}
-				taskCount++
 			}
 		}
-		summary.HasTask = taskCount > 0
 		projects = append(projects, summary)
 	}
 	return projects, nil
 }
 
-// ListTasks returns the tasks of one project. State and RESULT are loaded from the filesystem
-// and redacted.
+// ListTasks returns the tasks of one project. Authoritative status and ticket come from
+// .agent/tasks/<id>/meta.json when present, with BRIEF.md as fallback and title source.
 func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 	if !registry.ValidName(projectName) {
 		return nil, fmt.Errorf("invalid project name %q", projectName)
@@ -119,13 +130,21 @@ func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 			continue
 		}
 		summary := TaskSummary{ID: id}
-		// Read BRIEF.md for ticket and title.
 		briefPath := filepath.Join("tasks", id, "BRIEF.md")
-		meta, err := readTaskBrief(anchor, briefPath)
-		if err == nil {
+		if meta, err := readTaskBrief(anchor, briefPath); err == nil {
 			summary.Ticket = meta.Ticket
 			summary.Title = meta.Title
 			summary.Status = meta.Status
+		}
+		if meta, err := readTaskMetaFile(folder, id); err == nil {
+			if meta.Status != "" {
+				summary.Status = meta.Status
+			}
+			if meta.Ticket != nil && *meta.Ticket != "" && *meta.Ticket != "none" {
+				summary.Ticket = *meta.Ticket
+			} else if meta.Ticket == nil && summary.Ticket == "none" {
+				summary.Ticket = ""
+			}
 		}
 		if summary.Title == "" {
 			summary.Title = id
@@ -135,6 +154,21 @@ func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 	return tasks, nil
 }
 
+func readTaskMetaFile(folder, taskID string) (*workspace.Task, error) {
+	data, err := OpenRegularFile(filepath.Join(folder, ".agent", "tasks", taskID, "meta.json"), 8<<10)
+	if err != nil {
+		return nil, err
+	}
+	var meta workspace.Task
+	if err := json.Unmarshal(data, &meta); err != nil {
+		return nil, err
+	}
+	if meta.ID != taskID || (meta.Status != "open" && meta.Status != "closing" && meta.Status != "closed") {
+		return nil, fmt.Errorf("invalid task meta")
+	}
+	return &meta, nil
+}
+
 // taskBriefMeta is a minimal struct for the front matter of BRIEF.md.
 type taskBriefMeta struct {
 	Ticket string
@@ -142,55 +176,49 @@ type taskBriefMeta struct {
 	Title  string
 }
 
-// readTaskBrief reads the front matter from a task's BRIEF.md.
+// readTaskBrief reads the leading YAML front matter and title from a task's BRIEF.md.
+// Only a --- on the first line opens front matter, so a Markdown horizontal rule in the body
+// never restarts front-matter parsing.
 func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
-	data, err := anchor.ReadFile(path, 8<<10) // 8 KiB
+	data, err := anchor.ReadFile(path, 16<<10)
 	if err != nil {
 		return taskBriefMeta{}, err
 	}
-	// Only the fields returned are redacted. Redacting the whole 8 KiB body on every call made a
+	// Only the fields returned are redacted. Redacting the whole body on every call made a
 	// project list of 17 projects take 300 ms, and the body is never returned.
-	text := string(data)
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	var meta taskBriefMeta
-	// Parse simple front matter: ---\nkey: value\n---\n
 	lines := strings.Split(text, "\n")
-	inFront := false
-	bodyLines := []string{}
-	for _, line := range lines {
-		if line == "---" {
-			if !inFront {
-				inFront = true
-				continue
+	bodyStart := 0
+	if len(lines) > 0 && strings.TrimSpace(lines[0]) == "---" {
+		for i := 1; i < len(lines); i++ {
+			if strings.TrimSpace(lines[i]) == "---" {
+				bodyStart = i + 1
+				break
 			}
-			inFront = false
-			continue
-		}
-		if inFront {
-			if key, value, ok := strings.Cut(line, ":"); ok {
+			if key, value, ok := strings.Cut(lines[i], ":"); ok {
+				val := strings.TrimSpace(value)
 				switch strings.TrimSpace(key) {
 				case "ticket":
-					meta.Ticket = strings.TrimSpace(value)
+					if !strings.EqualFold(val, "none") {
+						meta.Ticket = val
+					}
 				case "status":
-					meta.Status = strings.TrimSpace(value)
+					meta.Status = val
 				}
 			}
-		} else {
-			bodyLines = append(bodyLines, line)
 		}
 	}
-	// Title is the first heading or first non-empty line after front matter.
-	for _, line := range bodyLines {
+	for _, line := range lines[bodyStart:] {
 		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
+		if trimmed == "" || trimmed == "---" {
 			continue
 		}
 		if strings.HasPrefix(trimmed, "#") {
 			meta.Title = strings.TrimLeft(trimmed, "# ")
 			break
 		}
-		if meta.Title == "" {
-			meta.Title = trimmed
-		}
+		meta.Title = trimmed
 		break
 	}
 	// The title is often a whole paragraph and every caller clips it to a line, so clip first and
@@ -200,6 +228,119 @@ func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
 	}
 	meta.Ticket, meta.Status, meta.Title = redactString(meta.Ticket), redactString(meta.Status), redactString(meta.Title)
 	return meta, nil
+}
+
+// ListProjectNotes lists allowlisted notes for a project (PROJECT.md, STATE.md and knowledge
+// topic pages), redacted and bounded.
+func ListProjectNotes(h Host, projectName string) ([]NoteRecord, error) {
+	if !registry.ValidName(projectName) {
+		return nil, fmt.Errorf("invalid project name %q", projectName)
+	}
+	folder := filepath.Join(h.Root, projectName)
+	anchor, err := NewAnchor(folder)
+	if err != nil {
+		return nil, err
+	}
+	paths := []string{"notes/STATE.md", "notes/PROJECT.md"}
+	if entries, err := anchor.ReadDir("notes/knowledge"); err == nil {
+		var topics []string
+		for _, entry := range entries {
+			if entry.IsDir() || !IsMarkdown(entry.Name()) {
+				continue
+			}
+			rel := "notes/knowledge/" + entry.Name()
+			if ProjectNoteAllowed(rel) {
+				topics = append(topics, rel)
+			}
+		}
+		sort.Strings(topics)
+		paths = append(paths, topics...)
+	}
+	var notes []NoteRecord
+	for _, rel := range paths {
+		content, err := anchor.ReadMarkdown(rel)
+		if err != nil {
+			continue
+		}
+		notes = append(notes, NoteRecord{
+			ID:      rel,
+			Name:    filepath.Base(rel),
+			Content: redactString(content),
+			Project: projectName,
+		})
+	}
+	return notes, nil
+}
+
+// ListProjectRequests reads recent inbox records from <project>/.agent/inbox/*.json with
+// pinned no-follow opens, typed allowlists and redaction.
+func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord {
+	if !registry.ValidName(projectName) {
+		return nil
+	}
+	if limit <= 0 {
+		limit = 20
+	}
+	inbox := filepath.Join(h.Root, projectName, ".agent", "inbox")
+	entries, err := ReadDirFixed(inbox)
+	if err != nil {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() || strings.HasPrefix(entry.Name(), ".") || !strings.HasSuffix(entry.Name(), ".json") {
+			continue
+		}
+		names = append(names, entry.Name())
+	}
+	sort.Strings(names)
+	// Keep the newest files (names begin with UTC timestamps).
+	if len(names) > limit {
+		names = names[len(names)-limit:]
+	}
+	records := make([]RequestRecord, 0, len(names))
+	for i := len(names) - 1; i >= 0; i-- {
+		data, err := OpenRegularFile(filepath.Join(inbox, names[i]), 32<<10)
+		if err != nil {
+			continue
+		}
+		var raw struct {
+			ID        string `json:"id"`
+			From      string `json:"from"`
+			To        string `json:"to"`
+			Kind      string `json:"kind"`
+			Task      string `json:"task"`
+			InReplyTo string `json:"inReplyTo"`
+			Status    string `json:"status"`
+			Created   string `json:"created"`
+			Text      string `json:"text"`
+		}
+		if json.Unmarshal(data, &raw) != nil || raw.ID == "" || raw.To != projectName {
+			continue
+		}
+		kind := raw.Kind
+		if kind == "" {
+			if raw.InReplyTo != "" {
+				kind = "reply"
+			} else if raw.From == projectName {
+				kind = "fold"
+			} else {
+				kind = "request"
+			}
+		}
+		records = append(records, RequestRecord{
+			ID:        raw.ID,
+			From:      raw.From,
+			To:        raw.To,
+			Kind:      kind,
+			Task:      raw.Task,
+			InReplyTo: raw.InReplyTo,
+			Status:    raw.Status,
+			Created:   raw.Created,
+			Text:      redactString(raw.Text),
+		})
+	}
+	return records
 }
 
 // ReadNote reads one note file from a project folder. Only notes/PROJECT.md, notes/STATE.md

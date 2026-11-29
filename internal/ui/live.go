@@ -373,7 +373,7 @@ func (h *liveHandler) serveLiveProject(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusNotFound, "not_found", "")
 			return
 		}
-		writeJSON(w, r, http.StatusOK, uiNote{ID: note.ID, Name: note.Name, Markdown: note.Content})
+		writeJSON(w, r, http.StatusOK, uiNote{ID: note.ID, Title: note.Name, Name: note.Name, Markdown: note.Content})
 	default:
 		writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
 	}
@@ -410,8 +410,8 @@ func (h *liveHandler) serveProjectDetail(w http.ResponseWriter, r *http.Request,
 		"taskLimit":  h.taskLimit(name),
 		"openTasks":  open,
 		"tasks":      tasks,
-		"requests":   []any{},
-		"notes":      []any{},
+		"requests":   h.liveRequests(name),
+		"notes":      h.liveNotes(name),
 		"files":      []any{},
 		"diffs":      []any{},
 		"schedules":  upcoming,

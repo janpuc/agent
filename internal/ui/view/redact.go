@@ -8,7 +8,7 @@ import (
 // credential patterns compiled once.
 var (
 	pemBlock      = regexp.MustCompile(`(?is)-----BEGIN.*?PRIVATE KEY-----\s*(?:.*?\s*)*?-----END.*?PRIVATE KEY-----`)
-	openAIKey     = regexp.MustCompile(`sk-[a-zA-Z0-9]{20,}`)
+	openAIKey     = regexp.MustCompile(`\bsk-(?:(?:proj|ant|live|test)-)?[a-zA-Z0-9_-]{20,}`)
 	githubClassic = regexp.MustCompile(`ghp_[a-zA-Z0-9]{36}`)
 	githubFG      = regexp.MustCompile(`github_pat_[a-zA-Z0-9_]{22,}`)
 	awsKey        = regexp.MustCompile(`AKIA[0-9A-Z]{16}`)
