@@ -15,6 +15,7 @@ export type DiffLine = { number: number; kind: "context" | "add" | "remove"; tex
 export type DiffFile = { path: string; added: number; removed: number; lines: Array<DiffLine> };
 export type Diff = { id: string; title: string; turn: number; revision: string; at: string; passed: number; suites: number; coverage: string; repo: { title: string; branch: string; ahead: number; summary: string }; files: Array<DiffFile> };
 export type Pool = { name: string; usedPercent: number; window: string; resetsAt: string; stale?: boolean; observedAt?: string };
+export type HostUsage = { observedAt: string; stale: boolean; pools: Array<Pool> };
 export type Usage = { observedAt: string; contextPercent?: number; stale?: boolean; generation: number; rotationDue: boolean; pools: Array<Pool> };
 export type Terminal = { sessionId: string; conversationId: string; capturedAt: string; input: false; lines: Array<{ kind: "prompt" | "muted" | "pass" | "text"; text: string }> };
 export type ProjectDetail = { project: Project; observedAt: string; taskLimit: number; openTasks: number; tasks: Array<Task>; requests: Array<Request>; notes: Array<Note>; files: Array<File>; diffs: Array<Diff>; schedules: Array<TimelineItem>; usage?: Usage; terminal?: Terminal };

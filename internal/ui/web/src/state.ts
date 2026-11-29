@@ -2,7 +2,10 @@ import { get, readable, writable } from 'svelte/store';
 import { focus, live } from './api';
 import type { Attention, Message, Status } from './types';
 
-export const views = ['home', 'needs', 'projects', 'chat', 'review', 'parallel', 'board', 'focus', 'today', 'terminal'] as const;
+export const views = ['home', 'needs', 'projects', 'chat', 'review', 'parallel', 'board', 'focus', 'today', 'usage', 'terminal'] as const;
+// The four top level pages. Live mode shows them in the phone shell under 1050 px and beside the
+// workspace rail from 1050 px.
+export const pages = ['needs', 'today', 'projects', 'usage'] as const;
 export type View = typeof views[number];
 // unknown marks a hash that names no view, which the fallback view stands in for.
 export type Route = { view: View; conversationId?: string; messageId?: string; unknown?: boolean };
@@ -25,7 +28,13 @@ export function go(view: View, conversationId?: string, messageId?: string) {
   location.hash = href(view, conversationId, messageId);
 }
 export const returnAttention = writable<string>();
-// wide is true from 1050 px, where live chat opens in the Work layout instead of the phone frame.
+// Breakpoints, one scheme for every live screen:
+// - under 700 px (phones): the phone shell, full bleed, with the bottom tab bar
+// - 700 to 1049 px (iPad portrait, narrow windows): the same shell, full bleed, content in a
+//   readable centred column
+// - from 1050 px (Mac, iPad landscape): the workspace rail beside a wide page, and chats in the
+//   Work layout, a project beside its board and a task beside its project
+// Only the fixture preview draws a phone frame.
 const wideQuery = matchMedia('(min-width: 1050px)');
 export const wide = readable(wideQuery.matches, set => {
   const update = () => set(wideQuery.matches);
@@ -91,7 +100,12 @@ const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'sho
 const calendarDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
 // A time on another day than the observation names its weekday, so a weekly reset or an older
 // baseline does not read as today.
+const longDay = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', day: 'numeric', month: 'short' });
+// A time six or more days away names its date, so a monthly reset never reads as this week.
 export const dayTimeLabel = (at: string, observedAt: string) =>
+  valid(at) && valid(observedAt) && Math.abs(new Date(at).getTime() - new Date(observedAt).getTime()) >= 6 * 864e5 ?
+    `${longDay.format(new Date(at))}, ${timeLabel(at)}` : nearDayTimeLabel(at, observedAt);
+const nearDayTimeLabel = (at: string, observedAt: string) =>
   !valid(at) ? 'unknown' : !valid(observedAt) ? timeLabel(at) : calendarDay.format(new Date(at)) === calendarDay.format(new Date(observedAt)) ? timeLabel(at) : `${weekday.format(new Date(at))} ${timeLabel(at)}`;
 // plainText reads a markdown turn as one line of prose for snippets: no emphasis marks, code
 // ticks, headings, list markers or link targets.
@@ -111,14 +125,25 @@ export function snippet(text: string, term: string, lead = 48) {
   const start = text.lastIndexOf(' ', at - lead);
   return text.slice(start < 0 ? 0 : start + 1);
 }
-// A usage window key such as week:fable or 5h:claude+gpt reads as Week, Fable or 5 hours, Claude and GPT.
-const windowNames: Record<string, string> = { '5h': '5 hours', day: 'Day', week: 'Week', month: 'Month' };
+// A usage window key such as week:fable or 5h:claude+gpt reads as Week, Fable or 5 hour window, Claude and GPT.
+const windowNames: Record<string, string> = { '5h': '5 hour window', day: 'Day', week: 'Week', month: 'Month' };
 const scopeNames: Record<string, string> = { gpt: 'GPT', claude: 'Claude', gemini: 'Gemini', fable: 'Fable' };
 export function windowLabel(key: string) {
   const [base, scope] = key.split(':');
   const name = windowNames[base] ?? base.charAt(0).toUpperCase() + base.slice(1);
   if (!scope) return name;
   return name + ', ' + scope.split('+').map(part => scopeNames[part] ?? part.charAt(0).toUpperCase() + part.slice(1)).join(' and ');
+}
+// untilLabel says how long until a time, in hours and minutes under a day, else in days.
+export function untilLabel(at: string, now: string) {
+  if (!valid(at) || !valid(now)) return '';
+  const minutes = Math.max(0, Math.round((new Date(at).getTime() - new Date(now).getTime()) / 60000));
+  if (minutes < 60) return countLabel(minutes, 'minute');
+  if (minutes < 24 * 60) {
+    const rest = minutes % 60;
+    return countLabel(Math.floor(minutes / 60), 'hour') + (rest ? ' ' + countLabel(rest, 'minute') : '');
+  }
+  return countLabel(Math.round(minutes / 1440), 'day');
 }
 // ageLabel says how long ago a time was, for a stale source.
 export function ageLabel(at: string, now: string) {

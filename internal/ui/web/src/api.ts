@@ -1,5 +1,5 @@
 import { derived, get, writable } from 'svelte/store';
-import type { ChatWriteResponse, EventHint, Message, Messages, ProjectDetail, SentItem, Snapshot } from './types';
+import type { ChatWriteResponse, EventHint, HostUsage, Message, Messages, ProjectDetail, SentItem, Snapshot } from './types';
 
 export type ConversationSource = 'loading' | 'ready' | 'unavailable' | 'missing-turn';
 
@@ -58,6 +58,12 @@ async function read<T>(path: string): Promise<T> {
     .finally(() => inflight.delete(path));
   inflight.set(path, request);
   return request;
+}
+
+// Shared pool usage for the whole host. undefined while loading, null when the host has none.
+export const hostUsage = writable<HostUsage | null | undefined>();
+export function refreshUsage() {
+  return read<HostUsage>('usage').then(value => hostUsage.set(value), () => hostUsage.set(null));
 }
 
 export function refreshProject(id: string) {
@@ -202,7 +208,8 @@ export function startFeed(): { stop: () => void; first: Promise<Snapshot> } {
     void Promise.all([
       resnapshot(),
       ...roomIds.map(id => refreshRoom(id)),
-      ...projectIds.map(refreshProject)
+      ...projectIds.map(refreshProject),
+      ...(get(hostUsage) !== undefined ? [refreshUsage()] : [])
     ]).then(() => {
       if (stopped || seq !== refreshSequence) return;
       interrupted = false;
@@ -215,7 +222,8 @@ export function startFeed(): { stop: () => void; first: Promise<Snapshot> } {
     stream = new EventSource('/api/v1/events?' + new URLSearchParams({ cursor: data.eventCursor }));
     let connected = false;
     stream.onopen = () => {
-      if (connected || interrupted) reset();
+      // A feed started again after a dropped network refreshes what was already loaded.
+      if (connected || interrupted || Object.keys(get(rooms)).length) reset();
       else health.set('ready');
       connected = true;
     };
