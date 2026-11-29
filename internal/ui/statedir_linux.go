@@ -3,6 +3,8 @@
 package ui
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -151,6 +153,14 @@ func (d *stateDir) readFile(name string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("state file %s is over %d bytes", name, limit)
 	}
 	return data, nil
+}
+
+func randomHex(n int) (string, error) {
+	buf := make([]byte, n)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
 }
 
 // writeFile replaces name atomically: a fresh owner-only temp file, synced, renamed over it.

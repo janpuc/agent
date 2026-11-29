@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -18,11 +20,14 @@ import (
 	"github.com/janpuc/agent/internal/ui/view"
 )
 
+const liveEventStreams = 16
+
 // LiveConfig is the live-mode cockpit configuration.
 type LiveConfig struct {
 	CanonicalHost  string
 	TrustedUser    string
 	SocketPath     string
+	UIStateDir     string
 	Home           string
 	Registry       *registry.Registry
 	Name           string
@@ -30,18 +35,19 @@ type LiveConfig struct {
 	TrustedPeerUID int
 }
 
-// liveHandler serves the cockpit in live mode with auth, gate and pairing.
+// liveHandler serves the cockpit in live mode behind the tailnet gate and SO_PEERCRED.
 type liveHandler struct {
 	home            string
+	uiState         string
 	canonicalHost   string
 	trustedUser     string
 	trustedPeerUID  int
-	limiter         *pairLimiter
 	now             func() time.Time
 	vh              view.Host
 	sseHeartbeat    time.Duration // for tests, 0 means default 15s
 	sseWriteTimeout time.Duration // for tests, 0 means default 5s
 	sseWatch        time.Duration // for tests, 0 means default 2s
+	streams         chan struct{}
 	watches         watchCache
 }
 
@@ -76,15 +82,22 @@ func newLiveHandler(cfg LiveConfig) (*liveHandler, error) {
 	if cfg.SocketPath != "" && (!filepath.IsAbs(cfg.SocketPath) || filepath.Clean(cfg.SocketPath) != cfg.SocketPath) {
 		return nil, fmt.Errorf("--socket must be a clean absolute path")
 	}
-	uid := cfg.TrustedPeerUID
+	if cfg.UIStateDir != "" && (!filepath.IsAbs(cfg.UIStateDir) || filepath.Clean(cfg.UIStateDir) != cfg.UIStateDir) {
+		return nil, fmt.Errorf("--ui-state-dir must be a clean absolute path")
+	}
+	stateDir := cfg.UIStateDir
+	if stateDir == "" {
+		stateDir = uiStateDir(cfg.Home)
+	}
 	return &liveHandler{
 		home:           cfg.Home,
+		uiState:        stateDir,
 		canonicalHost:  cfg.CanonicalHost,
 		trustedUser:    cfg.TrustedUser,
-		trustedPeerUID: uid,
-		limiter:        &pairLimiter{},
+		trustedPeerUID: cfg.TrustedPeerUID,
 		now:            time.Now,
 		vh:             view.Host{Registry: cfg.Registry, Home: cfg.Home, Name: cfg.Name, Root: cfg.Root},
+		streams:        make(chan struct{}, liveEventStreams),
 	}, nil
 }
 
@@ -95,17 +108,17 @@ func ServeLive(ctx context.Context, cfg LiveConfig) error {
 	if err != nil {
 		return err
 	}
-	path := cfg.SocketPath
-	if path == "" {
-		path = filepath.Join(uiStateDir(cfg.Home), "cockpit.sock")
+	sockPath := cfg.SocketPath
+	if sockPath == "" {
+		sockPath = filepath.Join(handler.stateDir(), "cockpit.sock")
 	}
-	dir, err := openStateDir(filepath.Dir(path), true)
+	dir, err := openStateDir(filepath.Dir(sockPath), true)
 	if err != nil {
 		handler.audit(noActor, "socket_bind", "refused", auditIDs{})
 		return fmt.Errorf("socket directory: %w", err)
 	}
 	defer dir.Close()
-	listener, err := dir.listenUnix(filepath.Base(path))
+	listener, err := dir.listenUnix(filepath.Base(sockPath))
 	if err != nil {
 		handler.audit(noActor, "socket_bind", "refused", auditIDs{})
 		return err
@@ -113,7 +126,7 @@ func ServeLive(ctx context.Context, cfg LiveConfig) error {
 	defer listener.Close()
 	handler.audit(noActor, "socket_bind", "ok", auditIDs{})
 
-	fmt.Printf("agent ui: socket at %s (trusted peer uid %d)\n", path, handler.trustedPeerUID)
+	fmt.Printf("agent ui: socket at %s (trusted peer uid %d)\n", sockPath, handler.trustedPeerUID)
 	fmt.Printf("agent ui: once tailscale serve is configured, https://%s\n", cfg.CanonicalHost)
 
 	uid := handler.trustedPeerUID
@@ -156,6 +169,13 @@ func ServeLive(ctx context.Context, cfg LiveConfig) error {
 	return err
 }
 
+func (h *liveHandler) stateDir() string {
+	if h.uiState != "" {
+		return h.uiState
+	}
+	return uiStateDir(h.home)
+}
+
 // peerAuthListener wraps a Unix listener and authenticates each accepted connection.
 // A refused peer is closed, audited and the listener continues accepting.
 type peerAuthListener struct {
@@ -194,62 +214,80 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Static assets: serve without cookie check.
+	// Static assets: GET and HEAD only.
 	if r.URL.Path == "/" || !strings.HasPrefix(r.URL.Path, "/api/") {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+			return
+		}
 		h.serveStaticAsset(w, r)
 		return
 	}
 
-	// Pairing is the only cookie-exempt API route.
-	if r.Method == http.MethodPost && r.URL.Path == "/api/v1/pair" {
-		h.handlePair(w, r)
-		return
-	}
-
-	// All other API routes require a paired device cookie.
-	device, ok := h.verifyDeviceCookie(r)
-	if !ok {
-		clearDeviceCookie(w)
-		writeError(w, r, http.StatusUnauthorized, "pairing_required", "Pair this device to read data.")
-		return
-	}
-	// Route live data.
+	// Route live API.
 	switch {
 	case r.URL.Path == "/api/v1/snapshot":
+		if !allowGetHead(w, r) {
+			return
+		}
 		h.serveSnapshot(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
+		if !allowGetHead(w, r) {
+			return
+		}
 		h.serveLiveProject(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/conversations/"):
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+			return
+		}
 		h.serveLiveChat(w, r)
 	case r.URL.Path == "/api/v1/events":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+			return
+		}
 		h.serveLiveEvents(w, r)
 	case r.URL.Path == "/api/v1/usage":
+		if !allowGetHead(w, r) {
+			return
+		}
 		h.serveLiveUsage(w, r)
 	case r.URL.Path == "/api/v1/attention":
+		if !allowGetHead(w, r) {
+			return
+		}
 		h.serveLiveAttention(w, r)
 	case r.URL.Path == "/api/v1/today":
+		if !allowGetHead(w, r) {
+			return
+		}
 		h.serveLiveToday(w, r)
-	case r.Method == http.MethodGet && r.URL.Path == "/api/v1/devices":
-		h.handleDevices(w, r, device)
-	case r.Method == http.MethodPost && r.URL.Path == "/api/v1/devices/revoke":
-		h.handleRevoke(w, r, device)
 	default:
 		writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
 	}
 }
 
-func (h *liveHandler) verifyDeviceCookie(r *http.Request) (*PairedDevice, bool) {
-	token := deviceTokenFromRequest(r)
-	if token == "" {
-		return nil, false
+func allowGetHead(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		return true
 	}
-	return VerifyDeviceToken(h.home, token, h.now())
+	w.Header().Set("Allow", "GET, HEAD")
+	writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+	return false
 }
 
 func (h *liveHandler) serveStaticAsset(w http.ResponseWriter, r *http.Request) {
 	staticPath := strings.TrimPrefix(r.URL.Path, "/")
 	if staticPath == "" {
 		staticPath = "index.html"
+	}
+	if !safeStaticName(staticPath) {
+		http.NotFound(w, r)
+		return
 	}
 	data, err := fs.ReadFile(embeddedAssets, "assets/bundle/"+staticPath)
 	if err != nil {
@@ -261,7 +299,7 @@ func (h *liveHandler) serveStaticAsset(w http.ResponseWriter, r *http.Request) {
 		contentType = "application/octet-stream"
 	}
 	w.Header().Set("Content-Type", contentType)
-	w.Write(data)
+	http.ServeContent(w, r, path.Base(staticPath), time.Time{}, bytes.NewReader(data))
 }
 
 func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +323,7 @@ func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 			"changes":    []any{},
 			"upcoming":   upcoming,
 			"completed":  completed,
-			"coverage":   "Live and read only. Schedules and waiting tasks are read from this host. Changes since your last look are not reported yet.",
+			"coverage":   "Live on this host. Schedules and waiting tasks are read from this host. Changes since your last look are not reported yet.",
 		},
 		"notifications": []any{},
 	})
@@ -340,6 +378,9 @@ func (h *liveHandler) serveLiveProject(w http.ResponseWriter, r *http.Request) {
 
 // knownProject reports whether name is a registered project on this host.
 func (h *liveHandler) knownProject(name string) bool {
+	if h.vh.Registry == nil {
+		return false
+	}
 	if _, ok := h.vh.Registry.Projects[name]; !ok {
 		return false
 	}
@@ -470,19 +511,22 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *liveHandler) serveLiveEvents(w http.ResponseWriter, r *http.Request) {
+	if h.streams != nil {
+		select {
+		case h.streams <- struct{}{}:
+			defer func() { <-h.streams }()
+		default:
+			writeError(w, r, http.StatusTooManyRequests, "too_many_streams", "Too many open event streams.")
+			return
+		}
+	}
 	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	// Every write leaves a deadline on the connection, so it is never reused.
 	w.Header().Set("Connection", "close")
 
-	// Recheck device before first flush.
 	initialSeq := h.now().Unix()
-	token := deviceTokenFromRequest(r)
-	if token == "" || !deviceTokenValid(h.home, token, h.now()) {
-		h.writeSSE(w, rc, "event: revoked\ndata: {}\n\n")
-		return
-	}
 	if err := h.writeSSE(w, rc, fmt.Sprintf("id: live:%d\ndata: {}\n\n", initialSeq)); err != nil {
 		return
 	}
@@ -494,8 +538,7 @@ func (h *liveHandler) serveLiveEvents(w http.ResponseWriter, r *http.Request) {
 	defer ticker.Stop()
 	seq := initialSeq
 
-	// Changes are found by polling. Each poll rechecks the device first, so a revoked page returns
-	// to pairing within one poll. A handler without a registry (the gate tests) only sends
+	// Changes are found by polling. A handler without a registry (the gate tests) only sends
 	// heartbeats.
 	var poll <-chan time.Time
 	var seen liveWatch
@@ -511,11 +554,6 @@ func (h *liveHandler) serveLiveEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-poll:
-			token := deviceTokenFromRequest(r)
-			if token == "" || !deviceTokenValid(h.home, token, h.now()) {
-				h.writeSSE(w, rc, "event: revoked\ndata: {}\n\n")
-				return
-			}
 			next := h.currentWatch()
 			frames := watchFrames(seen, next, &seq)
 			seen = next
@@ -526,23 +564,12 @@ func (h *liveHandler) serveLiveEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case <-ticker.C:
-			token := deviceTokenFromRequest(r)
-			if token == "" || !deviceTokenValid(h.home, token, h.now()) {
-				h.writeSSE(w, rc, "event: revoked\ndata: {}\n\n")
-				return
-			}
 			seq++
 			if err := h.writeSSE(w, rc, fmt.Sprintf("id: live:%d\nevent: heartbeat\ndata: {}\n\n", seq)); err != nil {
 				return
 			}
 		}
 	}
-}
-
-// deviceTokenValid checks the device cookie without returning the device struct.
-func deviceTokenValid(home, token string, now time.Time) bool {
-	_, ok := VerifyDeviceToken(home, token, now)
-	return ok
 }
 
 // writeSSE sets the write deadline first, then writes and flushes the frame under it, so a
@@ -582,15 +609,10 @@ func (h *liveHandler) serveLiveToday(w http.ResponseWriter, r *http.Request) {
 
 // audit records an event attributed to actor. See writeAudit.
 func (h *liveHandler) audit(actor auditActor, action, code string, ids auditIDs) {
-	writeAudit(h.home, h.now(), actor, action, code, ids)
+	writeAudit(h.stateDir(), h.now(), actor, action, code, ids)
 }
 
-// actor is the authenticated identity of a request that passed the gate, with its device when
-// the cookie was verified.
-func (h *liveHandler) actor(device *PairedDevice) auditActor {
-	actor := auditActor{User: h.trustedUser}
-	if device != nil {
-		actor.DeviceID = device.ID
-	}
-	return actor
+// actor is the authenticated identity of a request that passed the tailnet gate.
+func (h *liveHandler) actor() auditActor {
+	return auditActor{User: h.trustedUser}
 }

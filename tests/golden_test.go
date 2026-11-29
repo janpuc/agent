@@ -179,7 +179,7 @@ var scenarios = []struct {
 }{
 	{"help", scenarioHelpAndUsage}, {"projects", scenarioProjects}, {"tasks", scenarioTasks},
 	{"scratch", scenarioScratch}, {"requests", scenarioRequestsAndTodo}, {"schedules", scenarioSchedules},
-	{"jobs", scenarioJobs}, {"overview", scenarioOverview}, {"ui", scenarioUIDevices},
+	{"jobs", scenarioJobs}, {"overview", scenarioOverview},
 }
 
 func TestGolden(t *testing.T) {
@@ -203,7 +203,7 @@ func scenarioHelpAndUsage(t *testing.T, json bool) {
 		{"scratch", "ls", "x"}, {"scratch", "--frob", "a", "b", "c"}, {"scratch", "new", "--slug", "../x", "b"},
 		{"adopt"}, {"archive", "nobody"}, {"restart"}, {"restart", "nobody"},
 		{"open"}, {"nobody"}, {"--register", "garden"}, {"--register", "nobody", "x"},
-		{"--launch", "open"}, {"ui", "revoke"}, {"ui", "devices"},
+		{"--launch", "open"},
 	} {
 		s.run(f, args...)
 	}
@@ -389,15 +389,4 @@ func scenarioOverview(t *testing.T, json bool) {
 	s.run(f, "watch")
 	s.run(f, "watch")
 	s.check("overview")
-}
-
-func scenarioUIDevices(t *testing.T, json bool) {
-	f := newFixture(t, "hub")
-	s := newTranscript(f, json)
-	s.run(f, "ui", "devices", "--trust-own-group")
-	s.run(f, "ui", "pair", "--trust-own-group", "--label", "phone")
-	s.run(f, "ui", "devices", "--trust-own-group")
-	s.run(f, "ui", "revoke", "--trust-own-group", "all")
-	s.run(f, "ui", "revoke", "--trust-own-group", "nobody")
-	s.check("ui")
 }

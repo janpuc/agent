@@ -468,14 +468,3 @@ exit 1
 agent: Usage: agent open <registered-project>
 Run agent --help for all commands.
 
-$ agent ui revoke
-exit 1
---- stderr
-agent: Usage: agent ui revoke [--trust-own-group] <id|all>
-Run agent --help for all commands.
-
-$ agent ui devices
-exit 1
---- stderr
-agent: state directory $HOME/.local/state/agents/ui: ancestor 001 is writable by group or others (see --trust-own-group)
-

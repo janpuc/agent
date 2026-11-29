@@ -156,15 +156,6 @@
     },
     "register": {
       "$ref": "#/$defs/registered"
-    },
-    "ui.pair": {
-      "$ref": "#/$defs/pairing"
-    },
-    "ui.revoke": {
-      "$ref": "#/$defs/revoked"
-    },
-    "ui.devices": {
-      "$ref": "#/$defs/devices"
     }
   },
   "errorOnly": {
@@ -1229,70 +1220,6 @@
       "required": [
         "project",
         "member"
-      ],
-      "additionalProperties": false
-    },
-    "pairing": {
-      "type": "object",
-      "properties": {
-        "code": {
-          "type": "string"
-        },
-        "expires": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "code",
-        "expires"
-      ],
-      "additionalProperties": false
-    },
-    "revoked": {
-      "type": "object",
-      "properties": {
-        "revoked": {
-          "type": "integer"
-        }
-      },
-      "required": [
-        "revoked"
-      ],
-      "additionalProperties": false
-    },
-    "devices": {
-      "type": "object",
-      "properties": {
-        "devices": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string"
-              },
-              "label": {
-                "type": "string"
-              },
-              "created": {
-                "type": "string"
-              },
-              "expires": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "label",
-              "created",
-              "expires"
-            ],
-            "additionalProperties": false
-          }
-        }
-      },
-      "required": [
-        "devices"
       ],
       "additionalProperties": false
     },

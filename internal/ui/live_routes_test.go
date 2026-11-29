@@ -5,7 +5,6 @@ package ui
 import (
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,7 +18,7 @@ import (
 
 // liveFixture is a host with one local project, atlas, and one registered on another host,
 // remote, whose folder exists here too, so only the registry check keeps it out.
-func liveFixture(t *testing.T) (*liveHandler, string, string) {
+func liveFixture(t *testing.T) (*liveHandler, string) {
 	t.Helper()
 	home, _ := stateHome(t)
 	root := filepath.Join(home, "Development")
@@ -56,35 +55,28 @@ func liveFixture(t *testing.T) (*liveHandler, string, string) {
 	}
 
 	h := &liveHandler{home: home, canonicalHost: "test.example.com:9443", trustedUser: "test@example.com",
-		limiter: &pairLimiter{}, now: time.Now, vh: view.Host{Registry: reg, Home: home, Name: "here", Root: root}}
-	code, _, err := CreatePairingCode(home, "x", time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, token, err := RedeemPairingCode(home, code, "phone", time.Now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return h, "agent_ui_token=" + token, root
+		now: time.Now, vh: view.Host{Registry: reg, Home: home, Name: "here", Root: root},
+		streams: make(chan struct{}, liveEventStreams)}
+	return h, root
 }
 
 func TestLiveRoutesAuthorizeProjectFirst(t *testing.T) {
-	h, cookie, _ := liveFixture(t)
+	h, _ := liveFixture(t)
 	for _, path := range []string{"/api/v1/projects/remote", "/api/v1/projects/remote/tasks",
 		"/api/v1/projects/remote/notes/notes/STATE.md", "/api/v1/conversations/remote/messages",
 		"/api/v1/conversations/remote__fix-it/messages"} {
-		if w := doLiveRequest(t, h, "GET", path, "", cookie); w.Code != http.StatusNotFound {
+		if w := doLiveRequest(t, h, "GET", path, ""); w.Code != http.StatusNotFound {
 			t.Errorf("%s answered %d for a project of another host", path, w.Code)
 		}
 	}
-	if w := doLiveRequest(t, h, "GET", "/api/v1/projects/atlas/tasks", "", cookie); w.Code != http.StatusOK {
+	if w := doLiveRequest(t, h, "GET", "/api/v1/projects/atlas/tasks", ""); w.Code != http.StatusOK {
 		t.Fatalf("local tasks answered %d", w.Code)
 	}
-	if w := doLiveRequest(t, h, "GET", "/api/v1/today", "", cookie); !strings.Contains(w.Body.String(), "atlas-daily") {
+	if w := doLiveRequest(t, h, "GET", "/api/v1/today", ""); !strings.Contains(w.Body.String(), "atlas-daily") {
 		t.Fatalf("local schedule missing from Today: %s", w.Body.String())
 	}
 	for _, path := range []string{"/api/v1/snapshot", "/api/v1/attention", "/api/v1/today"} {
-		w := doLiveRequest(t, h, "GET", path, "", cookie)
+		w := doLiveRequest(t, h, "GET", path, "")
 		body := w.Body.String()
 		if w.Code != http.StatusOK || strings.Contains(body, "remote") || strings.Contains(body, "hidden") {
 			t.Errorf("%s leaked another host's or a hidden item: %d %s", path, w.Code, body)
@@ -93,8 +85,8 @@ func TestLiveRoutesAuthorizeProjectFirst(t *testing.T) {
 }
 
 func TestLiveProjectionsRedactAndValidate(t *testing.T) {
-	h, cookie, _ := liveFixture(t)
-	w := doLiveRequest(t, h, "GET", "/api/v1/attention", "", cookie)
+	h, _ := liveFixture(t)
+	w := doLiveRequest(t, h, "GET", "/api/v1/attention", "")
 	var items []map[string]any
 	if err := json.Unmarshal(w.Body.Bytes(), &items); err != nil {
 		t.Fatal(err)
@@ -105,7 +97,6 @@ func TestLiveProjectionsRedactAndValidate(t *testing.T) {
 	if title := items[0]["title"].(string); strings.Contains(title, "sk-") || !strings.Contains(title, "REDACTED") {
 		t.Errorf("attention reason was not redacted: %q", title)
 	}
-	// Each resource is its narrow projection: only the projected keys appear.
 	for key := range items[0] {
 		switch key {
 		case "id", "kind", "label", "title", "subtitle", "at", "projectId", "conversationId", "messageId":
@@ -116,7 +107,7 @@ func TestLiveProjectionsRedactAndValidate(t *testing.T) {
 }
 
 func TestLiveChatHidesToolArguments(t *testing.T) {
-	h, cookie, root := liveFixture(t)
+	h, root := liveFixture(t)
 	cwd := filepath.Join(root, "atlas")
 	dir := runner.SessionDir(h.home, cwd)
 	os.MkdirAll(dir, 0o755)
@@ -133,7 +124,7 @@ func TestLiveChatHidesToolArguments(t *testing.T) {
 	}
 	os.WriteFile(filepath.Join(dir, "2026-01-01_atlas-1.jsonl"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
 
-	w := doLiveRequest(t, h, "GET", "/api/v1/conversations/atlas/messages", "", cookie)
+	w := doLiveRequest(t, h, "GET", "/api/v1/conversations/atlas/messages", "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("chat answered %d %s", w.Code, w.Body.String())
 	}
@@ -150,15 +141,15 @@ func TestLiveChatHidesToolArguments(t *testing.T) {
 
 // A percent-encoded path never reaches a handler, static or API.
 func TestLiveRefusesEncodedPaths(t *testing.T) {
-	h, cookie, _ := liveFixture(t)
+	h, _ := liveFixture(t)
 	for _, path := range []string{"/%61pi/v1/snapshot", "/api/v1/%73napshot", "/api/v1/conversations/atlas__..%2Fx/messages",
-		"/%69ndex.html", "/api/v1/projects/atlas%2Ftasks"} {
-		w := doLiveRequest(t, h, "GET", path, "", cookie)
+		"/%69ndex.html", "/api/v1/projects/atlas%2Ftasks", "/.placeholder"} {
+		w := doLiveRequest(t, h, "GET", path, "")
 		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "atlas") {
 			t.Errorf("%s answered %d %s", path, w.Code, w.Body.String())
 		}
 	}
-	if w := doLiveRequest(t, h, "GET", "/api/v1/snapshot", "", cookie); w.Code != http.StatusOK {
+	if w := doLiveRequest(t, h, "GET", "/api/v1/snapshot", ""); w.Code != http.StatusOK {
 		t.Fatalf("canonical snapshot answered %d", w.Code)
 	}
 }
@@ -166,19 +157,18 @@ func TestLiveRefusesEncodedPaths(t *testing.T) {
 // Plain API-key headers and token assignments are masked in the attention and usage
 // projections, at the endpoints the browser reads.
 func TestLiveEndpointsMaskPlainCredentials(t *testing.T) {
-	h, cookie, _ := liveFixture(t)
+	h, _ := liveFixture(t)
 	attention := filepath.Join(h.home, ".local/state/agents/attention")
 	data, _ := json.Marshal(view.AttentionItem{Project: "atlas", Task: "fix-it", Since: time.Now().UTC().Format(time.RFC3339),
 		Why: "curl -H 'X-API-Key: plainsecret1' failed"})
 	os.WriteFile(filepath.Join(attention, "atlas--fix-it.json"), data, 0o644)
 	usageDir := filepath.Join(h.home, ".pi/agent")
 	os.MkdirAll(usageDir, 0o700)
-	usage, _ := json.Marshal(map[string]any{"subscriptions": map[string]any{"x": map[string]any{
+	usage, _ := json.Marshal(map[string]any{"x": map[string]any{
 		"sub": "x", "label": "Api-Key: plainsecret2", "fetchedAt": time.Now().UTC().Format(time.RFC3339),
 		"windows": []map[string]any{{"name": "week token=plainsecret3", "usedPct": 40, "resetsAt": time.Now().UTC().Format(time.RFC3339)}},
-	}}})
+	}})
 	os.WriteFile(filepath.Join(usageDir, "usage.json"), usage, 0o600)
-	// An idle task's open question becomes the attention title, so it goes through redaction too.
 	data, _ = json.Marshal(view.AttentionItem{Project: "atlas", Task: "ask-me", Since: time.Now().UTC().Format(time.RFC3339), Why: "idle task"})
 	os.WriteFile(filepath.Join(attention, "atlas--ask-me.json"), data, 0o644)
 	os.MkdirAll(filepath.Join(h.vh.Root, "atlas/tasks/ask-me"), 0o755)
@@ -186,7 +176,7 @@ func TestLiveEndpointsMaskPlainCredentials(t *testing.T) {
 		[]byte("# State\n\n## Pending approvals\n\n- Rotate it? curl -H 'X-API-Key: plainsecret4' works\n"), 0o644)
 
 	for _, path := range []string{"/api/v1/attention", "/api/v1/usage", "/api/v1/snapshot", "/api/v1/projects/atlas"} {
-		w := doLiveRequest(t, h, "GET", path, "", cookie)
+		w := doLiveRequest(t, h, "GET", path, "")
 		if w.Code != http.StatusOK {
 			t.Fatalf("%s answered %d", path, w.Code)
 		}
@@ -194,37 +184,10 @@ func TestLiveEndpointsMaskPlainCredentials(t *testing.T) {
 			t.Errorf("%s leaked a plain credential: %s", path, w.Body.String())
 		}
 	}
-	if w := doLiveRequest(t, h, "GET", "/api/v1/usage", "", cookie); !strings.Contains(w.Body.String(), "REDACTED") {
+	if w := doLiveRequest(t, h, "GET", "/api/v1/usage", ""); !strings.Contains(w.Body.String(), "REDACTED") {
 		t.Fatalf("usage was not projected at all: %s", w.Body.String())
 	}
-	if w := doLiveRequest(t, h, "GET", "/api/v1/attention", "", cookie); !strings.Contains(w.Body.String(), "Rotate it?") {
+	if w := doLiveRequest(t, h, "GET", "/api/v1/attention", ""); !strings.Contains(w.Body.String(), "Rotate it?") {
 		t.Fatalf("the pending approval was not projected: %s", w.Body.String())
-	}
-}
-
-// An open event stream rechecks its device on every change poll, so revoking a device returns its
-// page to pairing within one poll, long before the next heartbeat.
-func TestSSEPollRechecksDevice(t *testing.T) {
-	h, cookie, _ := liveFixture(t)
-	h.sseWatch, h.sseHeartbeat = 20*time.Millisecond, time.Hour
-	req := httptest.NewRequest("GET", "/api/v1/events", nil)
-	req.Header.Set("Cookie", cookie)
-	w := deadlineRecorder{httptest.NewRecorder()}
-	done := make(chan struct{})
-	go func() {
-		h.serveLiveEvents(w, req)
-		close(done)
-	}()
-	time.Sleep(100 * time.Millisecond)
-	if _, err := RevokeDevice(h.home, "all", time.Now); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case <-done:
-		if !strings.Contains(w.Body.String(), "event: revoked") {
-			t.Fatalf("stream ended without a revoked event: %q", w.Body.String())
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("a revoked device kept its event stream")
 	}
 }

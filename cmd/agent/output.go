@@ -216,10 +216,6 @@ func commandID(args []string) string {
 		}
 		return "schedule"
 	case "ui":
-		switch second {
-		case "pair", "revoke", "devices":
-			return "ui." + second
-		}
 		return "internal"
 	case "todo":
 		if second == "--all" {
