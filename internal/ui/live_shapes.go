@@ -90,6 +90,7 @@ type uiPool struct {
 	UsedPercent int    `json:"usedPercent"`
 	Window      string `json:"window"`
 	ResetsAt    string `json:"resetsAt"`
+	Stale       bool   `json:"stale,omitempty"`
 }
 
 type uiUsage struct {
@@ -356,7 +357,7 @@ const idleWhy = "idle task"
 func (h *liveHandler) liveAttention() []uiAttention {
 	items, _ := view.ListAttention(h.home)
 	list := make([]uiAttention, 0, len(items))
-	titles := map[string]map[string]string{}
+	taskInfo := map[string]map[string]view.TaskSummary{}
 	for _, a := range items {
 		if !registry.ValidName(a.Project) || !h.knownProject(a.Project) || (a.Task != "" && !ws.ValidTicket(a.Task) && !ws.ValidSlug(a.Task)) {
 			continue
@@ -364,6 +365,14 @@ func (h *liveHandler) liveAttention() []uiAttention {
 		at := stamp(a.Since)
 		if at == "" {
 			continue
+		}
+		if a.Task != "" {
+			if taskInfo[a.Project] == nil {
+				taskInfo[a.Project] = h.taskMap(a.Project)
+			}
+			if info, ok := taskInfo[a.Project][a.Task]; ok && info.Status == "closed" {
+				continue
+			}
 		}
 		subtitle := a.Project
 		if a.Task != "" {
@@ -379,10 +388,9 @@ func (h *liveHandler) liveAttention() []uiAttention {
 			} else {
 				kind, label = "ready", "Turn ended"
 				if title == "" {
-					if titles[a.Project] == nil {
-						titles[a.Project] = h.taskTitles(a.Project)
+					if info, ok := taskInfo[a.Project][a.Task]; ok {
+						title = retained(info.Title, 120)
 					}
-					title = titles[a.Project][a.Task]
 				}
 			}
 		}
@@ -399,41 +407,79 @@ func (h *liveHandler) liveAttention() []uiAttention {
 	return list
 }
 
-// taskTitles maps each task of a project to its clipped brief title.
-func (h *liveHandler) taskTitles(project string) map[string]string {
-	titles := map[string]string{}
+// taskMap maps each task of a project to its TaskSummary.
+func (h *liveHandler) taskMap(project string) map[string]view.TaskSummary {
+	byID := map[string]view.TaskSummary{}
 	tasks, _ := view.ListTasks(h.vh, project)
 	for _, t := range tasks {
-		titles[t.ID] = retained(t.Title, 120)
+		byID[t.ID] = t
 	}
-	return titles
+	return byID
+}
+
+// isNoApproval reports whether a Pending approvals line says nothing is waiting.
+func isNoApproval(line string) bool {
+	lower := strings.ToLower(strings.TrimSpace(line))
+	lower = strings.TrimRight(lower, ".")
+	switch lower {
+	case "", "none", "none yet", "nothing", "n/a", "none requested", "none pending":
+		return true
+	}
+	for _, prefix := range []string{
+		"none ", "none.", "none,", "none(", "none:", "none;",
+		"no pending", "no open", "no task-level approvals", "no approvals",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 // pendingApproval returns the first open question under Pending approvals in a task's STATE.md,
-// redacted and clipped, or nothing when the section is empty or says none.
+// joining indented continuation lines, redacted and clipped, or nothing when the section is
+// empty or says none.
 func (h *liveHandler) pendingApproval(project, task string) string {
 	note, err := view.ReadTaskNote(h.vh, project, task, "STATE.md")
 	if err != nil {
 		return ""
 	}
 	inside := false
-	for _, line := range strings.Split(note.Content, "\n") {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "## ") {
-			inside = strings.EqualFold(strings.TrimSpace(line[3:]), "Pending approvals")
+	var first []string
+	for _, raw := range strings.Split(strings.ReplaceAll(note.Content, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(raw)
+		if strings.HasPrefix(trimmed, "## ") {
+			if len(first) > 0 {
+				break
+			}
+			inside = strings.EqualFold(strings.TrimSpace(trimmed[3:]), "Pending approvals")
 			continue
 		}
-		if !inside || line == "" {
+		if !inside {
 			continue
 		}
-		line = strings.TrimSpace(strings.TrimLeft(line, "-*+ "))
-		switch strings.ToLower(strings.TrimRight(line, ".")) {
-		case "", "none", "none yet", "nothing", "n/a":
-			return ""
+		if trimmed == "" {
+			if len(first) > 0 {
+				break
+			}
+			continue
 		}
-		return retained(line, 120)
+		if len(first) == 0 {
+			cleaned := strings.TrimSpace(strings.TrimLeft(trimmed, "-*+ "))
+			if isNoApproval(cleaned) {
+				return ""
+			}
+			first = append(first, cleaned)
+		} else if strings.HasPrefix(raw, " ") || strings.HasPrefix(raw, "\t") {
+			first = append(first, trimmed)
+		} else {
+			break
+		}
 	}
-	return ""
+	if len(first) == 0 {
+		return ""
+	}
+	return retained(strings.Join(first, " "), 120)
 }
 
 // liveToday projects the schedules into Today: the next run of each schedule is upcoming and a
@@ -566,8 +612,13 @@ func (h *liveHandler) usagePools() (string, bool, []uiPool, bool) {
 	pools := []uiPool{}
 	for _, sub := range summary.Subscriptions {
 		for _, w := range sub.Windows {
-			pools = append(pools, uiPool{Name: retained(sub.Label, 48), UsedPercent: min(max(w.UsedPct, 0), 100),
-				Window: retained(w.Name, 32), ResetsAt: stamp(w.ResetsAt)})
+			pools = append(pools, uiPool{
+				Name:        retained(sub.Label, 48),
+				UsedPercent: min(max(w.UsedPct, 0), 100),
+				Window:      retained(w.Name, 32),
+				ResetsAt:    stamp(w.ResetsAt),
+				Stale:       sub.Stale,
+			})
 		}
 	}
 	return stamp(summary.FetchedAt), summary.Stale, pools, true

@@ -210,3 +210,59 @@ func TestRealShapeSchedulesIncludingEveryNh(t *testing.T) {
 		t.Fatalf("weekly mon 09:00 nextRun = %q, want 2026-11-30T09:00:00+01:00", got)
 	}
 }
+
+func TestRealShapeUsageEpochZeroAndPerSubscriptionStale(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, ".pi/agent")
+	os.MkdirAll(dir, 0o700)
+	fresh := time.Now().UTC().Format(time.RFC3339)
+	// Real usage.json shape: top-level subscription map, fractional percentages, Google scopes
+	// with epoch-0 resetsAt, and stale Alibaba with fetchError.
+	raw := `{
+		"google": {
+			"sub": "google", "label": "Google AI", "fetchedAt": "` + fresh + `",
+			"windows": [
+				{"name": "week:gemini", "usedPct": 41.1, "resetsAt": "2026-12-03T08:47:22.000Z", "scope": "gemini"},
+				{"name": "5h:claude+gpt", "usedPct": 0, "resetsAt": "1970-01-01T00:00:00.000Z", "scope": "claude|gpt"}
+			]
+		},
+		"alibaba": {
+			"sub": "alibaba", "label": "Alibaba", "fetchedAt": "2026-11-19T17:07:16.469Z",
+			"fetchError": "session expired",
+			"windows": [
+				{"name": "month", "usedPct": 11.1989, "resetsAt": "2026-12-12T16:00:00.000Z"}
+			]
+		}
+	}`
+	os.WriteFile(filepath.Join(dir, "usage.json"), []byte(raw), 0o600)
+
+	summary, err := ReadUsage(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if summary.Stale {
+		t.Fatal("summary should not be globally stale when google is fresh")
+	}
+	bySub := map[string]UsageSubscription{}
+	for _, s := range summary.Subscriptions {
+		bySub[s.Sub] = s
+	}
+	if !bySub["alibaba"].Stale || bySub["google"].Stale {
+		t.Fatalf("unexpected per-sub stale flags: alibaba=%v google=%v", bySub["alibaba"].Stale, bySub["google"].Stale)
+	}
+	if bySub["google"].Windows[1].ResetsAt != "" {
+		t.Fatalf("epoch-0 resetsAt should be dropped, got %q", bySub["google"].Windows[1].ResetsAt)
+	}
+}
+
+func TestRealShapeAttentionAndGeneration(t *testing.T) {
+	home := t.TempDir()
+	attDir := filepath.Join(home, ".local/state/agents/attention")
+	os.MkdirAll(attDir, 0o755)
+	os.WriteFile(filepath.Join(attDir, "dotfiles--memini-upgrade.json"),
+		[]byte(`{"project":"dotfiles","task":"memini-upgrade","since":"2026-11-27T08:28:42.362Z","why":"idle task"}`+"\n"), 0o644)
+	items, err := ListAttention(home)
+	if err != nil || len(items) != 1 || items[0].Project != "dotfiles" || items[0].Task != "memini-upgrade" || items[0].Why != "idle task" {
+		t.Fatalf("unexpected attention items: %v %+v", err, items)
+	}
+}

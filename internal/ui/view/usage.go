@@ -18,9 +18,11 @@ type UsageWindow struct {
 
 // UsageSubscription is the typed allowlist for one AI subscription.
 type UsageSubscription struct {
-	Sub     string        `json:"sub"`
-	Label   string        `json:"label"`
-	Windows []UsageWindow `json:"windows"`
+	Sub       string        `json:"sub"`
+	Label     string        `json:"label"`
+	FetchedAt string        `json:"fetchedAt,omitempty"`
+	Stale     bool          `json:"stale,omitempty"`
+	Windows   []UsageWindow `json:"windows"`
 }
 
 // UsageSummary is the typed allowlist for the full usage snapshot.
@@ -33,10 +35,11 @@ type UsageSummary struct {
 // rawSubscription is one entry of the on-disk file from the pi-usage extension. The file is an
 // object keyed by subscription, and a used percentage can be fractional.
 type rawSubscription struct {
-	Sub       string `json:"sub"`
-	Label     string `json:"label"`
-	FetchedAt string `json:"fetchedAt"`
-	Windows   []struct {
+	Sub        string `json:"sub"`
+	Label      string `json:"label"`
+	FetchedAt  string `json:"fetchedAt"`
+	FetchError string `json:"fetchError"`
+	Windows    []struct {
 		Name     string  `json:"name"`
 		UsedPct  float64 `json:"usedPct"`
 		ResetsAt string  `json:"resetsAt"`
@@ -92,6 +95,7 @@ func ReadUsage(home string) (*UsageSummary, error) {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
+	now := time.Now()
 	mostRecent := time.Time{}
 	for _, key := range keys {
 		sub := raw[key]
@@ -99,24 +103,35 @@ func ReadUsage(home string) (*UsageSummary, error) {
 		if err == nil && fetched.After(mostRecent) {
 			mostRecent = fetched
 		}
+		subStale := sub.FetchError != "" || err != nil || now.Sub(fetched) > 15*time.Minute
+		label := sub.Label
+		if label == "" {
+			label = sub.Sub
+		}
 		windows := make([]UsageWindow, 0, len(sub.Windows))
 		for _, w := range sub.Windows {
+			resets := w.ResetsAt
+			if parsed, parseErr := time.Parse(time.RFC3339, resets); parseErr != nil || parsed.Year() < 2000 {
+				resets = ""
+			}
 			windows = append(windows, UsageWindow{
 				Name:     w.Name,
 				UsedPct:  int(math.Round(w.UsedPct)),
-				ResetsAt: w.ResetsAt,
+				ResetsAt: resets,
 				Scope:    w.Scope,
 			})
 		}
 		summary.Subscriptions = append(summary.Subscriptions, UsageSubscription{
-			Sub:     sub.Sub,
-			Label:   sub.Label,
-			Windows: windows,
+			Sub:       sub.Sub,
+			Label:     label,
+			FetchedAt: sub.FetchedAt,
+			Stale:     subStale,
+			Windows:   windows,
 		})
 	}
 	if !mostRecent.IsZero() {
 		summary.FetchedAt = mostRecent.Format(time.RFC3339)
 	}
-	summary.Stale = mostRecent.IsZero() || time.Since(mostRecent) > 15*time.Minute
+	summary.Stale = mostRecent.IsZero() || now.Sub(mostRecent) > 15*time.Minute
 	return summary, nil
 }

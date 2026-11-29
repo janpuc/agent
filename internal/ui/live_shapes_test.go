@@ -1,6 +1,14 @@
 package ui
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/janpuc/agent/internal/registry"
+	"github.com/janpuc/agent/internal/ui/view"
+)
 
 // Conversation ids come from the URL and select a session folder, so every hostile form must be
 // refused before a path is built.
@@ -41,5 +49,45 @@ func TestProjectSummary(t *testing.T) {
 		if got := projectSummary(c.archived, c.waiting, c.open, c.running); got != c.want {
 			t.Errorf("projectSummary(%+v) = %q, want %q", c, got, c.want)
 		}
+	}
+}
+
+func TestPendingApprovalMultiLineAndRealNoneVariants(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "Development")
+	reg := &registry.Registry{
+		Hosts:    map[string]registry.Host{"aether": {Root: root}},
+		Projects: map[string]registry.Project{"dotfiles": {Host: "aether"}},
+		Defaults: registry.Defaults{Host: "aether"},
+	}
+	h := &liveHandler{home: home, vh: view.Host{Registry: reg, Home: home, Name: "aether", Root: root}}
+	writeState := func(task, body string) {
+		dir := filepath.Join(root, "dotfiles/tasks", task)
+		os.MkdirAll(dir, 0o755)
+		os.WriteFile(filepath.Join(dir, "STATE.md"), []byte(body), 0o644)
+	}
+	// Real wrapped bullet from dotfiles/tasks/memini-upgrade/STATE.md.
+	writeState("wrapped", "# State\n\n## Pending approvals\n\n- Approve Stage A moves to\n  dotfiles with export first.\n\n## Next actions\n")
+	if got := h.pendingApproval("dotfiles", "wrapped"); !strings.Contains(got, "dotfiles with export first.") {
+		t.Fatalf("multi-line approval truncated: %q", got)
+	}
+	// Real "none" phrasings seen across workspaces on aether.
+	for id, text := range map[string]string{
+		"none-paren":   "- None (Jan explicitly requested faber).\n",
+		"none-in-task": "- None in this task. Ready for review.\n",
+		"none-inside":  "- None inside this task. Cluster awaits later.\n",
+		"no-task-lvl":  "- No task-level approvals pending.\n",
+		"none-req":     "- None requested.\n",
+	} {
+		writeState(id, "# State\n\n## Pending approvals\n\n"+text)
+		if got := h.pendingApproval("dotfiles", id); got != "" {
+			t.Errorf("%s falsely treated as open approval: %q", id, got)
+		}
+	}
+	// Generation file check.
+	os.MkdirAll(filepath.Join(root, "dotfiles/.agent"), 0o755)
+	os.WriteFile(filepath.Join(root, "dotfiles/.agent/generation"), []byte("10\n"), 0o644)
+	if got := h.generation("dotfiles"); got != 10 {
+		t.Fatalf("generation = %d, want 10", got)
 	}
 }
