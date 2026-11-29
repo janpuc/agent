@@ -92,10 +92,13 @@
       {/each}
     </div>
   {/if}
-  <div class="composer-meta">
-    <span class="meta meta-pairs"><span>To: {targetLabel}</span><span>{steering ? 'Steer running turn' : 'Next idle point'}</span></span>
-  </div>
-  <div class="composer-tray">
+  <!-- On phone the chat header already names the target, so the draft and its buttons share one row. -->
+  {#if mode !== 'phone'}
+    <div class="composer-meta">
+      <span class="meta meta-pairs"><span>To: {targetLabel}</span><span>{steering ? 'Steer running turn' : 'Next idle point'}</span></span>
+    </div>
+  {/if}
+  <div class="composer-tray" class:inline={mode === 'phone'}>
     <label class="sr-only" for={'draft-' + mode}>Message for {targetLabel}</label>
     <textarea id={'draft-' + mode} use:grow={draftText} placeholder={steering ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
       const text = e.currentTarget.value;

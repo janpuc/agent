@@ -17,7 +17,8 @@
     {:else if token.type === 'del'}
       <s>{@render render((token as Tokens.Del).tokens, true)}</s>
     {:else if token.type === 'codespan'}
-      <code>{token.text}</code>
+      <!-- A path or id may wrap after a slash or underscore rather than mid word. -->
+      <code>{#each token.text.split(/(?<=[/_])/) as part, i}{#if i}<wbr>{/if}{part}{/each}</code>
     {:else if token.type === 'code'}
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (Scrollable code must be keyboard reachable.) -->
       <pre class="markdown-code" tabindex="0" aria-label="Code sample"><code>{token.text}</code></pre>

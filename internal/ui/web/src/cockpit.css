@@ -149,3 +149,13 @@ dialog:focus-visible { outline: none; }
   .composer-tray textarea { min-height: 44px; }
   dialog input:is([type="search"], [type="text"]) { min-height: 44px; }
 }
+/* The phone composer is one row: the draft, then Steer and Send at its foot. */
+.composer-tray.inline { grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 6px; }
+.composer-tray.inline .composer-bar { gap: 4px; }
+.composer-tray.inline .composer-tools:not(:has(*)) { display: none; }
+/* A dialog taller than the screen fades at its lower edge while more is below. At the end the fade
+   sits under the last item, so nothing stays covered. */
+dialog::after {
+  content: ''; display: block; position: sticky; bottom: -20px; height: 44px; margin: 0 -20px -20px;
+  background: linear-gradient(transparent, var(--bg-surface)); pointer-events: none;
+}
