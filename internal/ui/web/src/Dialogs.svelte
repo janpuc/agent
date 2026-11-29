@@ -2,7 +2,7 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import { focus, live, rooms } from './api';
-  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, statusLabel, theme, timeLabel } from './state';
+  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, statusLabel, timeLabel } from './state';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
   let { snapshot, project }: { snapshot: Snapshot; project?: ProjectDetail } = $props();
@@ -44,7 +44,6 @@
     {title:'Show terminal snapshot',description:'Captured output only',goTo:'terminal'},
     {title:'Search conversations',description:'Find turns in the loaded index',dialog:'search'},
     {title:'Notifications',description:'Review unread items',dialog:'notifications'},
-    {title:'Appearance',description:'Choose how the cockpit looks',dialog:'appearance'},
     {title:'Usage and session health',description:'Workbench usage and health',dialog:'health'},
     {title:'Device pairing preview',description:'See how pairing works',dialog:'pair'}
   ];
@@ -53,8 +52,7 @@
     {title:'Go to Today',description:'Schedules across all projects',goTo:'today'},
     {title:'Open projects',description:'Browse and chat with projects',goTo:'projects'},
     {title:'Search conversations',description:'Find turns in loaded chats',dialog:'search'},
-    {title:'Usage and session health',description:'Shared pools and generation',dialog:'health'},
-    {title:'Appearance',description:'Choose light, dark or system theme',dialog:'appearance'}
+    {title:'Usage and session health',description:'Shared pools and generation',dialog:'health'}
   ];
   let available = $derived($live ? liveCommands : commands);
   let matches = $derived(query.trim() ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())) : available.slice(0, 6));
@@ -240,15 +238,6 @@
   }}></textarea></label>
   <button class="btn primary" type="button" onclick={() => captureShown = true}>Preview scratch task</button>
   {#if captureShown}<p class="receipt mt-2" role="status">Fixture draft only. No task created.</p>{/if}
-</Dialog>
-
-<Dialog id="appearance" title="Appearance" phone>
-  <p class="meta">Only the theme preference is saved by this dialog.</p>
-  <div class="segmented mt-3" role="group" aria-label="Theme">
-    {#each ['system','light','dark'] as const as choice (choice)}
-      <button class="seg-btn capitalize" aria-pressed={$theme === choice} type="button" onclick={() => theme.set(choice)}>{choice}</button>
-    {/each}
-  </div>
 </Dialog>
 
 {#if !$live}

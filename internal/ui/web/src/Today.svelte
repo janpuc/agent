@@ -1,10 +1,9 @@
 <script lang="ts">
-  import Icon from './Icon.svelte';
   import { live } from './api';
-  import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel } from './state';
+  import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel, zoneLabel } from './state';
   import type { Snapshot, TimelineItem } from './types';
   import { needsCount } from './attention';
-  let { snapshot }: { snapshot: Snapshot } = $props();
+  let { snapshot, framed = false }: { snapshot: Snapshot; framed?: boolean } = $props();
   let data = $derived(snapshot.today);
   let reviewed = $state(false);
 
@@ -32,7 +31,44 @@
   </article>
 {/snippet}
 
-<main class="page-today" class:today-with-nav={$live}>
+{#snippet panels()}
+  <div class="today-grid" class:today-framed={framed}>
+    {#if !framed}<section class="today-panel" aria-labelledby="changes-title">
+      <div class="spread"><h2 id="changes-title">Since you last looked</h2><span class="count">{countLabel(data.changes.length, 'change')}</span></div>
+      <p class="meta spread"><span>Review baseline: {dayTimeLabel(reviewed ? snapshot.observedAt : data.baselineAt, snapshot.observedAt)}</span><span>All projects</span></p>
+      {#each data.changes as item (item.id)}{@render timeline(item)}{:else}<p class="meta">No changes reported since this baseline.</p>{/each}
+      <div class="rule">
+        <button type="button" class="btn sm" onclick={() => reviewed = true}>Mark reviewed</button>
+        {#if reviewed}<p class="receipt mt-2" role="status">Fixture baseline updated. Open decisions stay in Needs you.</p>{/if}
+      </div>
+    </section>{/if}
+    <section class="today-panel" aria-labelledby="upcoming-title">
+      <div class="spread"><h2 id="upcoming-title">Upcoming</h2><span class="meta mono">Warsaw time</span></div>
+      {#each data.upcoming as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No upcoming items reported.</p>{/each}
+      <p class="meta rule">{$live ? 'Schedules' : 'Example schedule'} as of {timeLabel(snapshot.observedAt)}</p>
+    </section>
+    <section class="today-panel" aria-labelledby="completed-title">
+      <div class="spread"><h2 id="completed-title">Completed runs</h2>
+        {#if data.completed[0]?.label}<span class="status pass">{data.completed[0].label}</span>{/if}
+      </div>
+      {#each data.completed as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No completed runs reported.</p>{/each}
+    </section>
+    {#if !framed}<aside class="today-panel" aria-label="Observation coverage">
+      <h2>Coverage</h2>
+      <p class="muted body-sm">{data.coverage}</p>
+      <p class="meta rule">No messages, reminders or schedules are created by this preview.</p>
+    </aside>{/if}
+  </div>
+{/snippet}
+
+<!-- Live Today sits in the phone frame, which owns its title and bottom bar. The fixture page keeps
+     the change review and coverage panels. -->
+{#if framed}
+  <p class="eyebrow">{dayLabel(snapshot.observedAt)}, {zoneLabel(snapshot.observedAt)}</p>
+  <p class="muted body-sm mb-2">Schedules across all projects.</p>
+  {@render panels()}
+{:else}
+<main class="page-today">
   <div class="today">
     <header class="today-hero">
       <div class="today-hero-copy">
@@ -42,48 +78,10 @@
       </div>
       <div class="row">
         <a class="btn primary" href={href('needs')}>Needs you <span class="count">{needsCount(snapshot.attention)}</span></a>
-        {#if $live}
-          <a class="btn" href={href('projects')}>Projects</a>
-        {:else}
-          <button type="button" class="btn" onclick={() => openDialog('capture')}>Quick capture</button>
-        {/if}
+        <button type="button" class="btn" onclick={() => openDialog('capture')}>Quick capture</button>
       </div>
     </header>
-    <div class="today-grid">
-      {#if !$live}<section class="today-panel" aria-labelledby="changes-title">
-        <div class="spread"><h2 id="changes-title">Since you last looked</h2><span class="count">{countLabel(data.changes.length, 'change')}</span></div>
-        <p class="meta spread"><span>Review baseline: {dayTimeLabel(reviewed ? snapshot.observedAt : data.baselineAt, snapshot.observedAt)}</span><span>All projects</span></p>
-        {#each data.changes as item (item.id)}{@render timeline(item)}{:else}<p class="meta">No changes reported since this baseline.</p>{/each}
-        <div class="rule">
-          <button type="button" class="btn sm" onclick={() => reviewed = true}>Mark reviewed</button>
-          {#if reviewed}<p class="receipt mt-2" role="status">Fixture baseline updated. Open decisions stay in Needs you.</p>{/if}
-        </div>
-      </section>{/if}
-      <section class="today-panel" aria-labelledby="upcoming-title">
-        <div class="spread"><h2 id="upcoming-title">Upcoming</h2><span class="meta mono">Warsaw time</span></div>
-        {#each data.upcoming as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No upcoming items reported.</p>{/each}
-        <p class="meta rule">{$live ? 'Schedules' : 'Example schedule'} as of {timeLabel(snapshot.observedAt)}</p>
-      </section>
-      <section class="today-panel" aria-labelledby="completed-title">
-        <div class="spread"><h2 id="completed-title">Completed runs</h2>
-          {#if data.completed[0]?.label}<span class="status pass">{data.completed[0].label}</span>{/if}
-        </div>
-        {#each data.completed as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No completed runs reported.</p>{/each}
-      </section>
-      {#if !$live}<aside class="today-panel" aria-label="Observation coverage">
-        <h2>Coverage</h2>
-        <p class="muted body-sm">{data.coverage}</p>
-        <p class="meta rule">No messages, reminders or schedules are created by this preview.</p>
-      </aside>{/if}
-    </div>
+    {@render panels()}
   </div>
-  {#if $live}
-    <nav class="phone-nav today-bottom-nav" aria-label="Phone navigation">
-      {#each [{id:'needs', title:'Needs you'}, {id:'today', title:'Today'}, {id:'projects', title:'Projects'}] as const as item (item.id)}
-        <a class="navitem" href={href(item.id)} aria-current={item.id === 'today' ? 'page' : undefined}>
-          <Icon name={item.id}/><span>{item.title}</span>
-        </a>
-      {/each}
-    </nav>
-  {/if}
 </main>
+{/if}

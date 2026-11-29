@@ -46,12 +46,7 @@
 .delivery-row .truncate { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steer-toggle[aria-pressed="true"] { background: var(--accent-soft, color-mix(in srgb, var(--accent) 16%, transparent)); color: var(--accent); border-color: var(--accent); }
 .note-preview { white-space: pre-wrap; max-height: 220px; overflow: auto; margin-top: 6px; }
-.today-with-nav { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
-.today-bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: var(--bg-canvas); border-top: 1px solid var(--line); max-width: 440px; margin: 0 auto; }
-@media (min-width: 900px) {
-  .today-bottom-nav { display: none; }
-  .today-with-nav { padding-bottom: 48px; }
-}
+.today-framed { grid-template-columns: minmax(0, 1fr); }
 .narrow-only { display: none; }
 
 @media (max-width: 775px) {

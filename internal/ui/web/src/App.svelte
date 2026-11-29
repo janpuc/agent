@@ -3,7 +3,7 @@
   import { get } from 'svelte/store';
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import { go, href, openDialog, readRoute, route, toggleTheme } from './state';
+  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, toggleTheme } from './state';
   import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -161,6 +161,7 @@
   });
 
   function retrySource() { sourceAttempt++; }
+  let themeHint = $derived(`Theme ${themeLabel[$theme]}. Switch to ${themeLabel[nextTheme($theme)]}`);
 
   function shortcuts(e: KeyboardEvent) {
     if (e.isComposing || e.altKey) return;
@@ -195,8 +196,8 @@
       <a href={href(item.id)} aria-current={(item.views as readonly string[]).includes($route.view) ? 'page' : undefined}>{item.label}</a>
     {/each}
   </nav>
-  <button type="button" class="btn iconbtn theme-toggle" onclick={toggleTheme} aria-label="Toggle light and dark theme" title="Toggle light and dark theme">
-    <span class="icon-moon"><Icon name="moon"/></span><span class="icon-sun"><Icon name="sun"/></span>
+  <button type="button" class="btn iconbtn theme-toggle" onclick={toggleTheme} aria-label={themeHint} title={themeHint}>
+    <Icon name={$theme === 'system' ? 'system' : $theme === 'dark' ? 'moon' : 'sun'}/>
   </button>
 </header>
 
@@ -211,7 +212,7 @@
     <Phone snapshot={$snapshot} route={$route} {source} {retrySource}/>
     {#if workbench}<Work project={workbench} snapshot={$snapshot} route={$route} reviewPreset={previous} {source} {retrySource}/>{/if}
     {#if $route.view === 'home'}<Landing/>
-    {:else if $route.view === 'today'}<Today snapshot={$snapshot}/>
+    {:else if $route.view === 'today' && !$live}<Today snapshot={$snapshot}/>
     {:else if $route.view === 'terminal'}
       {#if workbench?.terminal}<Terminal terminal={workbench.terminal} projectId={workbench.project.id}/>
       {:else}<main class="loading-shell"><h1>Terminal snapshot</h1><p class="muted">No terminal snapshot was captured for this workspace.</p></main>{/if}

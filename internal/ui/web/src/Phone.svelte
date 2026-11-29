@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import Message from './Message.svelte';
   import Composer from './Composer.svelte';
+  import Today from './Today.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
   import { focus, live, projects, refreshProject, rooms, refreshRoom } from './api';
   import type { ConversationSource } from './api';
@@ -60,7 +61,21 @@
   });
 </script>
 
-{#snippet nav(active: 'needs' | 'projects')}
+{#snippet top(titleId: string, title: string)}
+  <header class="phone-top bar">
+    <h1 id={titleId}>{title}</h1>
+    <div class="row row-tight">
+      <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
+      {#if $live}
+        <button class="btn quiet sm" type="button" onclick={() => openDialog('health')}>Usage</button>
+      {:else if titleId === 'needs-title'}
+        <button class="btn quiet sm" type="button" onclick={() => openDialog('pair')}>Device</button>
+      {/if}
+    </div>
+  </header>
+{/snippet}
+
+{#snippet nav(active: 'needs' | 'today' | 'projects')}
   <nav class="phone-nav" aria-label="Phone navigation">
     {#each [{id:'needs', title:'Needs you'}, {id:'today', title:'Today'}, {id:'projects', title:'Projects'}] as const as item (item.id)}
       <a class="navitem" href={href(item.id)} aria-current={active === item.id ? 'page' : undefined}>
@@ -70,23 +85,13 @@
   </nav>
 {/snippet}
 
-<main class="device-stage" hidden={!['needs','projects','chat'].includes(route.view)}>
+<!-- Live Today shares the phone frame, header and bottom bar of the other tabs. -->
+<main class="device-stage" hidden={!['needs','projects','chat', ...($live ? ['today'] : [])].includes(route.view)}>
   <div class="device">
     <section class="phone-screen" hidden={route.view !== 'needs'} aria-labelledby="needs-title">
-      <header class="phone-top bar">
-        <span class="label-strong">Workspace</span>
-        <div class="row row-tight">
-          <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
-          {#if $live}
-            <button class="btn quiet sm" type="button" onclick={() => openDialog('health')}>Usage</button>
-          {:else}
-            <button class="btn quiet sm" type="button" onclick={() => openDialog('pair')}>Device</button>
-          {/if}
-        </div>
-      </header>
+      {@render top('needs-title', 'Needs you')}
       <div class="phone-scroll hero">
         <p class="eyebrow">{dayLabel(snapshot.observedAt)}, {zoneLabel(snapshot.observedAt)}</p>
-        <h1 id="needs-title">Needs you</h1>
         {#if triage}<p class="muted body-sm">{triage}.</p>
         {:else if !snapshot.attention.length}<p class="meta">Nothing needs your attention right now.</p>{/if}
         {#each groups as group (group.kind)}
@@ -105,13 +110,7 @@
     </section>
 
     <section class="phone-screen" hidden={route.view !== 'projects'} aria-labelledby="projects-title">
-      <header class="phone-top bar">
-        <h1 id="projects-title">Projects</h1>
-        <div class="row row-tight">
-          <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
-          {#if $live}<button class="btn quiet sm" type="button" onclick={() => openDialog('health')}>Usage</button>{/if}
-        </div>
-      </header>
+      {@render top('projects-title', 'Projects')}
       <div class="phone-scroll stack">
         <p class="meta spread"><span>{$live ? 'This host' : 'Synthetic workspace'}</span><span>{countLabel(snapshot.projects.length, 'project')}</span></p>
         {#each snapshot.projects as project (project.id)}
@@ -131,10 +130,17 @@
             </button>
           {/if}
         {:else}<p class="meta">No projects are in this workspace.</p>{/each}
-        <button class="btn quiet sm" type="button" onclick={() => openDialog('appearance')}>Appearance</button>
       </div>
       {@render nav('projects')}
     </section>
+
+    {#if $live}
+      <section class="phone-screen" hidden={route.view !== 'today'} aria-labelledby="today-title">
+        {@render top('today-title', 'Today')}
+        <div class="phone-scroll hero"><Today {snapshot} framed/></div>
+        {@render nav('today')}
+      </section>
+    {/if}
 
     <section class="phone-screen" hidden={route.view !== 'chat'} aria-labelledby="chat-title">
       {#if room}
@@ -175,7 +181,7 @@
             <div><button class="btn sm" type="button" onclick={() => openDialog('receipts')}>Fixture delivery receipts</button></div>
           {/if}
         </div>
-        <Composer {id} title={page.title} mode="phone" task={isTask} projectSheet={$live || page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
+        <Composer {id} title={page.title} mode="phone" task={isTask} working={page.status === 'working'} projectSheet={$live || page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
       {:else}
         <header class="phone-top bar"><h1 id="chat-title">Conversation</h1><a class="btn sm" href={href('needs')}>Needs you</a></header>
         <div class="phone-scroll"><ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/></div>

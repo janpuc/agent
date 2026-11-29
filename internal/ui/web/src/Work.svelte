@@ -94,7 +94,7 @@
           <Message {message} surface="work" conversationId={projectId}/>
         {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
       </div>
-      <Composer id={projectId} title={project.project.title} mode="work"/>
+      <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
     </section>
 
     <section class="context" id="workspace-context" aria-label="Context pane" hidden={route.view === 'focus'}>
@@ -125,7 +125,7 @@
             <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>
           {/if}
         </div>
-        {#if aside}<Composer id={taskId} title={aside.page.title} mode="side"/>{/if}
+        {#if aside}<Composer id={taskId} title={aside.page.title} mode="side" working={aside.page.status === 'working'}/>{/if}
       </section>
       <section class="context-body stack" hidden={route.view !== 'board'} aria-labelledby="board-title">
         <Board {project}/>

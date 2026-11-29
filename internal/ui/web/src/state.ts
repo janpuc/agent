@@ -120,7 +120,10 @@ theme.subscribe(value => {
     else localStorage.setItem('agent-cockpit.theme', value);
   } catch { /* Presentation works without storage. */ }
 });
+// The band toggle steps through system, light and dark.
+export const themeOrder: readonly Theme[] = ['system', 'light', 'dark'];
+export const themeLabel: Record<Theme, string> = { system: 'System', light: 'Light', dark: 'Dark' };
+export const nextTheme = (value: Theme) => themeOrder[(themeOrder.indexOf(value) + 1) % themeOrder.length];
 export function toggleTheme() {
-  const current = document.documentElement.dataset.theme ?? (systemTheme.matches ? 'dark' : 'light');
-  theme.set(current === 'dark' ? 'light' : 'dark');
+  theme.update(nextTheme);
 }
