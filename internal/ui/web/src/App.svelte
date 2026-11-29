@@ -33,9 +33,9 @@
   let sourceAttempt = $state(0);
   let stopFeed: (() => void) | undefined;
   let previous = $state<'review' | 'parallel'>('review');
-  // Fixtures load both workbench rooms up front. Live rooms load when a screen opens them, so a
-  // project without a session still renders.
-  let ready = $derived(!!($snapshot && workbench && ($live || ($rooms[$focus.main] && $rooms[$focus.task]))));
+  // Fixtures load workbench + both rooms up front. Live mode becomes interactive as soon as
+  // snapshot returns so Needs you, Today and Projects never block on project details or chat logs.
+  let ready = $derived(!!($snapshot && ($live || (workbench && $rooms[$focus.main] && $rooms[$focus.task]))));
 
   // Live focus: the project named by the current route, else the oldest waiting project, else the
   // first project. Its task room is the first waiting task, else the project itself.
@@ -56,8 +56,7 @@
     const current = get(focus);
     if (next.project === current.project && next.task === current.task) return;
     focus.set(next);
-    if (!get(projects)[next.project]) void refreshProject(next.project).catch(() => { workspaceUnavailable = true; });
-    if (!get(rooms)[next.main]) void refreshRoom(next.main).catch(() => {});
+    if (!get(projects)[next.project]) void refreshProject(next.project).catch(() => {});
   });
   // Ensure the active project's detail is loaded whenever switching chats in live mode.
   $effect(() => {
@@ -189,7 +188,7 @@
   </button>
 </header>
 
-{#if ready && $snapshot && workbench}
+{#if ready && $snapshot}
   <div data-cockpit-ready>
     {#if $health === 'stale' || workspaceUnavailable}
       <div class="status-notice row">
@@ -198,11 +197,11 @@
       </div>
     {/if}
     <Phone snapshot={$snapshot} route={$route} {source} {retrySource}/>
-    <Work project={workbench} snapshot={$snapshot} route={$route} reviewPreset={previous} {source} {retrySource}/>
+    {#if workbench}<Work project={workbench} snapshot={$snapshot} route={$route} reviewPreset={previous} {source} {retrySource}/>{/if}
     {#if $route.view === 'home'}<Landing/>
     {:else if $route.view === 'today'}<Today snapshot={$snapshot}/>
     {:else if $route.view === 'terminal'}
-      {#if workbench.terminal}<Terminal terminal={workbench.terminal} projectId={workbench.project.id}/>
+      {#if workbench?.terminal}<Terminal terminal={workbench.terminal} projectId={workbench.project.id}/>
       {:else}<main class="loading-shell"><h1>Terminal snapshot</h1><p class="muted">No terminal snapshot was captured for this workspace.</p></main>{/if}
     {/if}
     <Dialogs snapshot={$snapshot} project={workbench}/>

@@ -5,7 +5,7 @@
   import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, theme, timeLabel } from './state';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
-  let { snapshot, project }: { snapshot: Snapshot; project: ProjectDetail } = $props();
+  let { snapshot, project }: { snapshot: Snapshot; project?: ProjectDetail } = $props();
   let captureShown = $state(false);
   let replyShown = $state(false);
   let replyDraft = $state('');
@@ -28,7 +28,8 @@
   let activeTarget = $derived($route.conversationId ?? $focus.task);
   let excerpt = $derived($messageActions?.message);
   $effect(() => { if ($messageActions) copyStatus = ''; });
-  let usage = $derived(project.usage);
+  let projectTitle = $derived(project?.project.title ?? $focus.project ?? 'Workspace');
+  let usage = $derived(project?.usage);
   let receipts = $derived($rooms[activeTarget]?.page.receipts ?? []);
   let initialModel = $derived($rooms[$focus.main]?.page.model);
   const commands: {title: string; description: string; goTo?: View; dialog?: string}[] = [
@@ -96,7 +97,7 @@
       aria-controls="palette-matches" oninput={e => { query = e.currentTarget.value; choice = undefined; }} onkeydown={navigatePalette}/>
   </label>
   <div class="spread">
-    <p class="meta">Scope: {project.project.title}</p>
+    <p class="meta">Scope: {projectTitle}</p>
     <p class="palette-keys meta">
       <span><kbd aria-label="Up arrow">↑</kbd> <kbd aria-label="Down arrow">↓</kbd> Move</span>
       <span><kbd aria-label="Return">↵</kbd> Open</span>
@@ -126,7 +127,8 @@
   </ul>
 </Dialog>
 
-<Dialog id="project-sheet" title={project.project.title} phone>
+<Dialog id="project-sheet" title={projectTitle} phone>
+  {#if project}
   <div class="spread mb-2">
     <p class="meta">{project.openTasks} of {countLabel(project.taskLimit, 'task slot')} used</p>
     {#if $live && project.project.conversationId}
@@ -176,13 +178,14 @@
       </li>
     {/if}
   </ul>
+  {:else}<p class="meta">Loading project details</p>{/if}
 </Dialog>
 
 <Dialog id="slash" title="Slash commands" phone>
   <p class="meta">Commands for {task?.page.title ?? 'task chat'}. No command sends automatically.</p>
   <ul class="list">
     <li><a class="attention" href={href('review')} onclick={dismiss}><span class="headline">/diff</span><span class="meta">Open the evidence beside chat</span></a></li>
-    <li><a class="attention" href={href('board')} onclick={dismiss}><span class="headline">/board</span><span class="meta">Open {project.project.title} tasks</span></a></li>
+    <li><a class="attention" href={href('board')} onclick={dismiss}><span class="headline">/board</span><span class="meta">Open {projectTitle} tasks</span></a></li>
     <li><button class="attention" type="button" onclick={() => addDraft('Could you include what passed and what remains unverified?')}><span class="headline">/review</span><span class="meta">Insert a review template into the draft</span></button></li>
   </ul>
 </Dialog>
@@ -191,8 +194,8 @@
   <label>Filter references<input type="search" bind:value={mention}></label>
   <p class="meta">Insert a reference. File contents are not copied.</p>
   <ul class="list">
-    {#each project.files.filter(file => file.path.toLowerCase().includes(mention.toLowerCase())) as file (file.id)}
-      <li><button class="attention" type="button" onclick={() => addDraft('@' + file.path)}><span class="headline">{file.path}</span><span class="meta">{project.project.title}</span></button></li>
+    {#each (project?.files ?? []).filter(file => file.path.toLowerCase().includes(mention.toLowerCase())) as file (file.id)}
+      <li><button class="attention" type="button" onclick={() => addDraft('@' + file.path)}><span class="headline">{file.path}</span><span class="meta">{projectTitle}</span></button></li>
     {:else}<li><p class="meta">No matching references.</p></li>{/each}
   </ul>
 </Dialog>
@@ -286,7 +289,7 @@
   {#if usage}
     <div class="stack">
       <div class="card">
-        <div class="spread"><h3>{project.project.title}</h3>{#if usage.rotationDue}<span class="status wait">Rotation due</span>{/if}</div>
+        <div class="spread"><h3>{projectTitle}</h3>{#if usage.rotationDue}<span class="status wait">Rotation due</span>{/if}</div>
         <p class="muted body-xs spread"><span>Generation {usage.generation}</span>{#if usage.contextPercent !== undefined}<span>Context {percentLabel(usage.contextPercent)}</span>{/if}</p>
         {#if usage.contextPercent !== undefined}<progress class="fixture-meter warn" value={usage.contextPercent} max="100" aria-label="Context used"></progress>{/if}
         <p class="meta">Observed at {timeLabel(usage.observedAt)}. Task sessions do not rotate.</p>
@@ -309,7 +312,7 @@
 </Dialog>
 
 <Dialog id="mac-model" title="Model">
-  <p class="body-sm"><strong>{initialModel ?? 'Unknown'}</strong> is the current model for {project.project.title}.</p>
+  <p class="body-sm"><strong>{initialModel ?? 'Unknown'}</strong> is the current model for {projectTitle}.</p>
   <p class="meta mt-1">Model switching uses the next idle turn and is planned for later.</p>
   <ul class="list">
     {#if initialModel}<li class="card spread"><span>{initialModel}</span><span class="status pass">Active</span></li>
@@ -319,7 +322,7 @@
 </Dialog>
 
 <Dialog id="lease" title="Terminal control preview">
-  <p class="meta mb-3">Session {project.terminal?.sessionId}</p>
+  <p class="meta mb-3">Session {project?.terminal?.sessionId}</p>
   <div class="card"><h3>Viewing is not controlling</h3><p class="body-sm muted">In a later phase, a separate grant would allow input to this session for a short time. The chat composer would pause while that grant is active.</p></div>
   <p class="meta rule mt-3">This preview does not connect to Rex or accept terminal input.</p>
 </Dialog>
