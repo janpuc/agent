@@ -86,13 +86,48 @@ const offset = new Intl.DateTimeFormat('en-GB', { timeZone: zone, timeZoneName: 
 const valid = (at: string) => !Number.isNaN(new Date(at).getTime());
 export const zoneLabel = (at: string) => !valid(at) ? '' : offset.formatToParts(new Date(at)).some(p => p.type === 'timeZoneName' && p.value === 'GMT+2') ? 'CEST' : 'CET';
 export const timeLabel = (at: string) => !valid(at) ? 'unknown' : `${clock.format(new Date(at))}\u00a0${zoneLabel(at)}`;
-export const percentLabel = (value: number) => `${value}\u00a0%`;
+export const percentLabel = (value: number) => `${value}%`;
 const weekday = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short' });
 const calendarDay = new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' });
 // A time on another day than the observation names its weekday, so a weekly reset or an older
 // baseline does not read as today.
 export const dayTimeLabel = (at: string, observedAt: string) =>
   !valid(at) ? 'unknown' : !valid(observedAt) ? timeLabel(at) : calendarDay.format(new Date(at)) === calendarDay.format(new Date(observedAt)) ? timeLabel(at) : `${weekday.format(new Date(at))} ${timeLabel(at)}`;
+// plainText reads a markdown turn as one line of prose for snippets: no emphasis marks, code
+// ticks, headings, list markers or link targets.
+export const plainText = (markdown: string) => markdown
+  .replace(/```[\s\S]*?```/g, ' ')
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+  .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-*+]\s+|\d+[.)]\s+)/gm, '')
+  .replace(/(\*\*|__|\*|_|`|~~)(?=\S)([^]*?\S)\1/g, '$2')
+  .replace(/`/g, '')
+  .replace(/\s+/g, ' ')
+  .trim();
+// snippet starts a plain text at the word before the first match, so the match shows near the top
+// of a clamped line.
+export function snippet(text: string, term: string, lead = 48) {
+  const at = text.toLowerCase().indexOf(term.toLowerCase());
+  if (at <= lead) return text;
+  const start = text.lastIndexOf(' ', at - lead);
+  return text.slice(start < 0 ? 0 : start + 1);
+}
+// A usage window key such as week:fable or 5h:claude+gpt reads as Week, Fable or 5 hours, Claude and GPT.
+const windowNames: Record<string, string> = { '5h': '5 hours', day: 'Day', week: 'Week', month: 'Month' };
+const scopeNames: Record<string, string> = { gpt: 'GPT', claude: 'Claude', gemini: 'Gemini', fable: 'Fable' };
+export function windowLabel(key: string) {
+  const [base, scope] = key.split(':');
+  const name = windowNames[base] ?? base.charAt(0).toUpperCase() + base.slice(1);
+  if (!scope) return name;
+  return name + ', ' + scope.split('+').map(part => scopeNames[part] ?? part.charAt(0).toUpperCase() + part.slice(1)).join(' and ');
+}
+// ageLabel says how long ago a time was, for a stale source.
+export function ageLabel(at: string, now: string) {
+  if (!valid(at) || !valid(now)) return 'at an unknown time';
+  const minutes = Math.max(0, Math.round((new Date(now).getTime() - new Date(at).getTime()) / 60000));
+  if (minutes < 60) return countLabel(minutes, 'minute') + ' ago';
+  const hours = Math.round(minutes / 60);
+  return hours < 48 ? countLabel(hours, 'hour') + ' ago' : countLabel(Math.round(hours / 24), 'day') + ' ago';
+}
 export const countLabel = (count: number, singular: string, plural = singular + 's') =>
   `${count.toLocaleString('en-GB')}\u00a0${count === 1 ? singular : plural}`;
 export function dayLabel(at: string) {

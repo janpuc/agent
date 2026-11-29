@@ -27,7 +27,7 @@
   <article class="message decision" id={anchor} tabindex="-1">
     <div class="spread">
       <span class="status wait">{surface === 'side' ? 'Decision' : decision.status}</span>
-      <time class="meta mono" datetime={message.at}>{timeLabel(message.at)}</time>
+      <time class="meta" datetime={message.at}>{timeLabel(message.at)}</time>
     </div>
     <h3>{decision.title}</h3>
     <p>{decision.consequence}</p>
@@ -64,17 +64,17 @@
   </article>
 {:else if message.role === 'system' && message.heading}
   <details class="message card system-turn" id={anchor} tabindex="-1">
-    <summary><span class="byline"><span>{message.heading}</span><time class="mono" datetime={message.at}>{timeLabel(message.at)}</time></span></summary>
+    <summary><span class="byline"><span>{message.heading}</span><time datetime={message.at}>{timeLabel(message.at)}</time></span></summary>
     <div class="system-body"><Markdown text={message.markdown}/></div>
   </details>
 {:else if message.role === 'system'}
   <article class="message card" id={anchor} tabindex="-1">
-    <p class="byline">Session note <time class="mono" datetime={message.at}>{timeLabel(message.at)}</time></p>
+    <p class="byline">Session note <time datetime={message.at}>{timeLabel(message.at)}</time></p>
     <p class="muted body-xs">{message.markdown}</p>
   </article>
 {:else}
   <article class="message" id={anchor} tabindex="-1">
-    <p class="byline"><span>Rex agent</span><time class="mono" datetime={message.at}>{timeLabel(message.at)}</time></p>
+    <p class="byline"><span>Rex agent</span><time datetime={message.at}>{timeLabel(message.at)}</time></p>
     {#if message.heading}<h2 class="turn-heading">{message.heading}</h2>{/if}
     <Markdown text={message.markdown}/>
     {#if message.evidence && surface !== 'side'}

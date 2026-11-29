@@ -68,6 +68,7 @@
         <a class="navitem" href={href('needs')}><span>Needs you</span><span class="count wait">{needsCount(snapshot.attention)}</span></a>
         <a class="navitem" href={href('today')}><span>Today</span>{#if !$live}<span class="count">{snapshot.today.changes.length}</span>{/if}</a>
         <a class="navitem" href={href('projects')}><span>Projects</span></a>
+        {#if $live}<button class="navitem" type="button" onclick={() => openDialog('search')}><span>Search</span></button>{/if}
         {#if !$live}<button class="navitem" type="button" onclick={() => openDialog('notifications')}><span>Notifications</span><span class="count">{snapshot.notifications.length}</span></button>{/if}
       </nav>
       <section aria-labelledby="rail-projects">
@@ -93,9 +94,9 @@
       <div class="foot">
         {#if usage}
           <button class="health-pill" type="button" onclick={() => openDialog('health')}>
-            <span class="spread full-w"><span class="label-xs-strong">Generation {usage.generation}</span>{#if usage.contextPercent !== undefined}<span class="meta mono">{percentLabel(usage.contextPercent)}</span>{/if}</span>
+            <span class="spread full-w"><span class="label-xs-strong">Generation {usage.generation}</span>{#if usage.contextPercent !== undefined}<span class="meta">{percentLabel(usage.contextPercent)}</span>{/if}</span>
             {#if usage.contextPercent !== undefined}<progress class="fixture-meter warn" aria-label="Context used" value={usage.contextPercent} max="100"></progress>{/if}
-            <span class="meta">{usage.rotationDue ? 'Rotation due' : 'Usage & health'}</span>
+            <span class="meta">{usage.rotationDue ? 'Rotation due' : 'Usage and health'}</span>
           </button>
         {/if}
         <p class="meta px-1">{$live ? 'Live' : 'Fixture workspace'}</p>
@@ -119,7 +120,7 @@
       </header>
       <div class="pane-scroll turns" aria-label="Project conversation" bind:this={mainScroller}>
         <div class="spread">
-          {#if $live && main?.before}{@render more(projectId, mainScroller)}{:else if !$live}<span class="meta">{snapshot.timeZone}</span>{:else}<span></span>{/if}
+          {#if $live && main?.before}{@render more(projectId, mainScroller)}{:else}<span></span>{/if}
           {#if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
         </div>
         {#each main?.items ?? [] as message (message.id)}

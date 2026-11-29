@@ -91,6 +91,7 @@ type uiPool struct {
 	Window      string `json:"window"`
 	ResetsAt    string `json:"resetsAt"`
 	Stale       bool   `json:"stale,omitempty"`
+	ObservedAt  string `json:"observedAt,omitempty"`
 }
 
 type uiUsage struct {
@@ -713,6 +714,7 @@ func (h *liveHandler) usagePools() (string, bool, []uiPool, bool) {
 				Window:      retained(w.Name, 32),
 				ResetsAt:    stamp(w.ResetsAt),
 				Stale:       sub.Stale,
+				ObservedAt:  stamp(sub.FetchedAt),
 			})
 		}
 	}

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { live } from './api';
-  import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel, zoneLabel } from './state';
+  import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel } from './state';
   import type { Snapshot, TimelineItem } from './types';
   import { needsCount } from './attention';
   let { snapshot, framed = false }: { snapshot: Snapshot; framed?: boolean } = $props();
@@ -43,7 +43,7 @@
       </div>
     </section>{/if}
     <section class="today-panel" aria-labelledby="upcoming-title">
-      <div class="spread"><h2 id="upcoming-title">Upcoming</h2><span class="meta mono">Warsaw time</span></div>
+      <h2 id="upcoming-title">Upcoming</h2>
       {#each data.upcoming as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No upcoming items reported.</p>{/each}
       <p class="meta rule">{$live ? 'Schedules' : 'Example schedule'} as of {timeLabel(snapshot.observedAt)}</p>
     </section>
@@ -64,7 +64,7 @@
 <!-- Live Today sits in the phone frame, which owns its title and bottom bar. The fixture page keeps
      the change review and coverage panels. -->
 {#if framed}
-  <p class="eyebrow">{dayLabel(snapshot.observedAt)}, {zoneLabel(snapshot.observedAt)}</p>
+  <p class="eyebrow">{dayLabel(snapshot.observedAt)}</p>
   <p class="muted body-sm mb-2">Schedules across all projects.</p>
   {@render panels()}
 {:else}
@@ -72,7 +72,7 @@
   <div class="today">
     <header class="today-hero">
       <div class="today-hero-copy">
-        <p class="eyebrow mono">{dayLabel(snapshot.observedAt)}, {snapshot.timeZone}</p>
+        <p class="eyebrow">{dayLabel(snapshot.observedAt)}</p>
         <h1>Today</h1>
         <p class="muted">Catch up on what changed, then see what’s next.</p>
       </div>

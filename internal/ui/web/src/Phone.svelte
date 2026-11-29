@@ -7,7 +7,7 @@
   import ConversationStatus from './ConversationStatus.svelte';
   import { focus, live, projects, refreshProject, rooms, refreshRoom } from './api';
   import type { ConversationSource } from './api';
-  import { attentionClass, countLabel, dayLabel, focusPhoneDraft, go, href, openDialog, openSource, returnAttention, statusClass, statusLabel, timeLabel, zoneLabel } from './state';
+  import { attentionClass, countLabel, dayLabel, focusPhoneDraft, go, href, openDialog, openSource, returnAttention, statusClass, statusLabel, timeLabel } from './state';
   import { triageLabel } from './attention';
   import type { Route } from './state';
   import type { Snapshot } from './types';
@@ -91,7 +91,7 @@
     <section class="phone-screen" hidden={route.view !== 'needs'} aria-labelledby="needs-title">
       {@render top('needs-title', 'Needs you')}
       <div class="phone-scroll hero">
-        <p class="eyebrow">{dayLabel(snapshot.observedAt)}, {zoneLabel(snapshot.observedAt)}</p>
+        <p class="eyebrow">{dayLabel(snapshot.observedAt)}</p>
         {#if triage}<p class="muted body-sm">{triage}.</p>
         {:else if !snapshot.attention.length}<p class="meta">Nothing needs your attention right now.</p>{/if}
         {#each groups as group (group.kind)}
@@ -99,7 +99,7 @@
           {#if items.length}<p class="section-label">{group.title}</p>{/if}
           {#each items as item (item.id)}
             <button id={'attention-' + item.id} class="attention" class:blocker={item.kind === 'blocker'} class:lead={item.kind === 'decision'} type="button" onclick={() => openSource(item)}>
-              <span class="spread"><span class={'status ' + attentionClass[item.kind]}>{item.label}</span><time class="meta mono" datetime={item.at}>{timeLabel(item.at)}</time></span>
+              <span class="spread"><span class={'status ' + attentionClass[item.kind]}>{item.label}</span><time class="meta" datetime={item.at}>{timeLabel(item.at)}</time></span>
               <span class="headline">{item.title}</span>
               <span class="meta">{item.subtitle}</span>
             </button>

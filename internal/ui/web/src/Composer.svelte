@@ -66,7 +66,7 @@
         <div class="delivery-row">
           <span class="status wait">Queued</span>
           <span class="meta truncate">{r.steer ? 'Steer message waiting for agent' : 'Message waiting for agent'}</span>
-          {#if r.at}<time class="meta mono" datetime={r.at}>{timeLabel(r.at)}</time>{/if}
+          {#if r.at}<time class="meta" datetime={r.at}>{timeLabel(r.at)}</time>{/if}
         </div>
       {/each}
       {#each localSent.slice(-3) as item (item.actionId)}

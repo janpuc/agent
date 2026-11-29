@@ -981,6 +981,13 @@ components:
         resetsAt:
           type: string
           format: date-time
+        stale:
+          type: boolean
+          description: The subscription's last fetch failed or is older than 15 minutes.
+        observedAt:
+          type: string
+          format: date-time
+          description: When the subscription was last fetched.
     Usage:
       type: object
       required:

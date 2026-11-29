@@ -1,8 +1,10 @@
 <script lang="ts">
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
+  import Markdown from './Markdown.svelte';
   import { focus, live, rooms } from './api';
-  import { captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, dayTimeLabel, route, statusClass, statusLabel, timeLabel } from './state';
+  import { ageLabel, captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
+  import type { Pool } from './types';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
   let { snapshot, project }: { snapshot: Snapshot; project?: ProjectDetail } = $props();
@@ -31,6 +33,9 @@
   $effect(() => { if ($messageActions) copyStatus = ''; });
   let projectTitle = $derived(project?.project.title ?? ($focus.project || ($live ? 'All projects' : 'Workspace')));
   let usage = $derived(project?.usage);
+  // One card per subscription, its windows as rows.
+  let subscriptions = $derived(Object.entries((usage?.pools ?? []).reduce<Record<string, Pool[]>>((all, pool) =>
+    ({ ...all, [pool.name]: [...(all[pool.name] ?? []), pool] }), {})));
   let receipts = $derived($rooms[activeTarget]?.page.receipts ?? []);
   let initialModel = $derived($rooms[$focus.main]?.page.model);
   const commands: {title: string; description: string; goTo?: View; dialog?: string}[] = [
@@ -59,7 +64,7 @@
   let matches = $derived(query.trim() ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())) : available.slice(0, 6));
   let found = $derived(Object.values($rooms).flatMap(({page,items}) => items.filter(message => {
     if (message.surface || !search.trim()) return false;
-    return (message.heading ?? message.decision?.title ?? message.markdown).toLowerCase().includes(search.trim().toLowerCase());
+    return [message.heading, message.decision?.title, message.markdown].some(text => text?.toLowerCase().includes(search.trim().toLowerCase()));
   }).map(message => ({ page, message })))
     .sort((a, b) => b.message.at.localeCompare(a.message.at) || a.page.id.localeCompare(b.page.id) || a.message.id.localeCompare(b.message.id))
     .slice(0, 12));
@@ -113,16 +118,17 @@
 </Dialog>
 
 <Dialog id="search" title="Search conversations" phone>
-  <label>Search {$live ? 'loaded' : 'fixture'} conversations<input type="search" placeholder={$live ? 'Search loaded turns' : ''} bind:value={search}></label>
-  <p class="meta">{countLabel(found.length, $live ? 'match' : 'example match', $live ? 'matches' : 'example matches')} in loaded conversations</p>
+  <label><span class="sr-only">Search term</span><input type="search" placeholder="Word or phrase" bind:value={search}></label>
+  {#if search.trim()}<p class="meta" role="status">{countLabel(found.length, $live ? 'match' : 'example match', $live ? 'matches' : 'example matches')}</p>{/if}
   <ul class="list">
     {#each found as {page,message} (page.id + message.id)}
-      {@const heading = message.heading || message.decision?.title || message.markdown}
+      {@const text = plainText(message.decision?.title ?? message.markdown)}
       <li><a class="attention" href={href('chat',page.id,message.id)} onclick={dismiss}>
-        <span class="headline truncate" title={heading}>{heading}</span>
+        {#if message.heading}<span class="headline truncate">{message.heading}</span>{/if}
+        <span class="clamp-3 body-sm">{snippet(text, search.trim())}</span>
         <span class="meta spread"><span>{page.title}</span><time datetime={message.at}>{timeLabel(message.at)}</time></span>
       </a></li>
-    {:else}<li><p class="meta">{search.trim() ? 'No matching turns. Try a different term.' : 'Enter a term to search the loaded conversations.'}</p></li>{/each}
+    {:else}<li><p class="meta">{search.trim() ? 'No matching turns. Try a different term.' : 'Searches the chats opened on this device.'}</p></li>{/each}
   </ul>
 </Dialog>
 
@@ -142,7 +148,7 @@
           {#each project.tasks.filter(t => t.column !== 'closed') as task (task.id)}
             <a class="attention" href={href('chat', task.conversationId)} onclick={dismiss}>
               <span class="spread"><span class="headline">{task.title}</span><span class={'status ' + statusClass[task.status]}>{statusLabel[task.status]}</span></span>
-              <span class="meta mono">{task.id} ({task.summary})</span>
+              <span class="meta mono">{task.id}</span>
             </a>
           {:else}<p class="meta">No open tasks in this project.</p>{/each}
           {#if project.tasks.some(t => t.column === 'closed')}
@@ -160,19 +166,21 @@
         {#each project.tasks as task (task.id)}<p class="meta spread"><span>{task.title}</span><span>{task.summary}</span></p>{:else}<p class="meta">No tasks in this project.</p>{/each}
       {/if}
     </li>
-    <li class="card"><h3>Requests &amp; folds</h3>
-      {#each project.requests.slice(0, 8) as request (request.id)}<p class="meta spread"><span class="truncate" title={request.summary}>{request.title}</span><span>{request.kind} / {request.status}</span></p>{:else}<p class="meta">No requests or folds.</p>{/each}
+    <li class="card"><h3>Requests and folds</h3>
+      {#each project.requests.slice(0, 8) as request (request.id)}
+        <p class="meta spread"><span class="truncate" title={plainText(request.summary)}>{request.title}, {request.kind} {request.status}</span><time datetime={request.at}>{dayTimeLabel(request.at, snapshot.observedAt)}</time></p>
+      {:else}<p class="meta">No requests or folds.</p>{/each}
     </li>
     <li class="card"><h3>Notes</h3>
-      {#each project.notes as note (note.id)}<details><summary>{note.title}</summary><p class="meta note-preview">{note.markdown}</p></details>{:else}<p class="meta">No notes in this project.</p>{/each}
+      {#each project.notes as note (note.id)}<details><summary>{note.title}</summary><div class="note-preview body-sm"><Markdown text={note.markdown}/></div></details>{:else}<p class="meta">No notes in this project.</p>{/each}
     </li>
     {#if project.schedules.length}
       <li class="card"><h3>Schedules</h3>
-        {#each project.schedules as sched (sched.id)}<p class="meta spread"><span>{sched.title}</span><time class="mono" datetime={sched.at}>{timeLabel(sched.at)}</time></p>{/each}
+        {#each project.schedules as sched (sched.id)}<p class="meta spread"><span>{sched.title}</span><time datetime={sched.at}>{timeLabel(sched.at)}</time></p>{/each}
       </li>
     {/if}
     {#if !$live || project.diffs[0]}
-      <li class="card"><div class="spread"><h3>Repository &amp; diff</h3>{#if project.diffs[0]}<a class="btn sm" href={href('review', $focus.main, project.diffs[0].id)} onclick={dismiss}>See diff</a>{/if}</div>
+      <li class="card"><div class="spread"><h3>Repository and diff</h3>{#if project.diffs[0]}<a class="btn sm" href={href('review', $focus.main, project.diffs[0].id)} onclick={dismiss}>See diff</a>{/if}</div>
         {#if project.diffs[0]}<p class="meta"><code>{project.diffs[0].repo.branch}</code></p><p class="meta">{project.diffs[0].repo.summary}</p>{:else}<p class="meta">No diff was captured for this project.</p>{/if}
       </li>
     {/if}
@@ -276,7 +284,7 @@
 </Dialog>
 {/if}
 
-<Dialog id="health" title="Usage &amp; session health" phone>
+<Dialog id="health" title="Usage and session health" phone>
   {#if usage}
     <div class="stack">
       <div class="card">
@@ -285,17 +293,20 @@
         {#if usage.contextPercent !== undefined}<progress class="fixture-meter warn" value={usage.contextPercent} max="100" aria-label="Context used"></progress>{/if}
         <p class="meta">Observed at {timeLabel(usage.observedAt)}. Task sessions do not rotate.</p>
       </div>
-      {#each usage.pools as pool (pool.name + ':' + pool.window)}
-        <div class="card usage-row">
+      {#each subscriptions as [name, pools] (name)}
+        {@const stale = pools.find(pool => pool.stale)}
+        <div class="card usage-card">
           <div class="spread">
-            <h3>{pool.name}</h3>
-            <span class="row row-tight">
-              {#if pool.stale}<span class="status wait">Stale</span>{/if}
-              <span class="meta mono">{percentLabel(pool.usedPercent)}</span>
-            </span>
+            <h3>{name}</h3>
+            {#if stale}<span class="status wait">Stale, updated {ageLabel(stale.observedAt ?? '', usage.observedAt)}</span>{/if}
           </div>
-          <progress class="fixture-meter" value={pool.usedPercent} max="100" aria-label={pool.name + ' usage'}></progress>
-          <p class="meta spread"><span>{pool.window}</span>{#if pool.resetsAt}<span>Resets {dayTimeLabel(pool.resetsAt, snapshot.observedAt)}</span>{/if}</p>
+          {#each pools as pool (pool.window)}
+            <div class="usage-window">
+              <p class="spread"><span class="body-sm">{windowLabel(pool.window)}</span><span class="body-sm">{percentLabel(pool.usedPercent)}</span></p>
+              <progress class="fixture-meter" value={pool.usedPercent} max="100" aria-label={name + ', ' + windowLabel(pool.window) + ' usage'}></progress>
+              <p class="meta">{pool.resetsAt ? 'Resets ' + dayTimeLabel(pool.resetsAt, snapshot.observedAt) : 'No reset time reported'}</p>
+            </div>
+          {/each}
         </div>
       {:else}<p class="meta">No shared pool usage was reported.</p>{/each}
     </div>

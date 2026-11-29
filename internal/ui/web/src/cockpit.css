@@ -45,7 +45,7 @@
 .delivery-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--bg-surface); min-width: 0; }
 .delivery-row .truncate { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steer-toggle[aria-pressed="true"] { background: var(--accent-soft, color-mix(in srgb, var(--accent) 16%, transparent)); color: var(--accent); border-color: var(--accent); }
-.note-preview { white-space: pre-wrap; max-height: 220px; overflow: auto; margin-top: 6px; }
+.note-preview { max-height: 320px; overflow: auto; margin-top: 6px; }
 .today-framed { grid-template-columns: minmax(0, 1fr); }
 .narrow-only { display: none; }
 
@@ -159,3 +159,13 @@ dialog::after {
   content: ''; display: block; position: sticky; bottom: -20px; height: 44px; margin: 0 -20px -20px;
   background: linear-gradient(transparent, var(--bg-surface)); pointer-events: none;
 }
+/* Search results show a clamped plain text snippet. */
+.clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-secondary); }
+/* A usage card lists its windows as rows. */
+.usage-card { display: grid; gap: 10px; }
+.usage-window { display: grid; gap: 4px; }
+.usage-window + .usage-window { padding-top: 10px; border-top: 1px solid var(--line); }
+.note-preview .markdown h1, .note-preview .markdown h2, .note-preview .markdown h3 { font-size: var(--text-sm); }
+/* Key hints help a keyboard, not a touch screen. The Escape icon sits on the text line like the arrows. */
+.palette-keys kbd { display: inline-flex; align-items: center; vertical-align: middle; }
+@media (pointer: coarse) { .palette-keys { display: none; } }

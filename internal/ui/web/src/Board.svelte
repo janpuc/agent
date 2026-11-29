@@ -21,7 +21,7 @@
     <section class="lane">
       <header class="lane-head">
         <h3>{column.title}</h3>
-        {#if column.status}<span class={'status ' + column.status} aria-hidden="true"></span>{:else}<span class="meta mono">{tasks.length}</span>{/if}
+        {#if column.status}<span class={'status ' + column.status} aria-hidden="true"></span>{:else}<span class="meta">{tasks.length}</span>{/if}
       </header>
       {#each tasks as task (task.id)}
         <div class="card">
@@ -33,7 +33,7 @@
   {/each}
 </div>
 <div class="card surface">
-  <h3>Requests &amp; folds</h3>
+  <h3>Requests and folds</h3>
   {#each project.requests as request (request.id)}<p class="meta spread"><span>{request.title}</span><span>{request.kind} / {request.status}</span></p>{:else}<p class="meta">No requests or folds.</p>{/each}
 </div>
 {#if !$live}<div><button class="btn sm" type="button" onclick={() => openDialog('capture')}>Quick capture to Scratch</button></div>{/if}
