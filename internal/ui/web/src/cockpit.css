@@ -327,3 +327,32 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
 .nav-icon-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .nav-badge { position: absolute; top: -6px; right: -14px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; line-height: 17px; text-align: center; }
 .live-shell > .status-notice .btn { white-space: nowrap; }
+
+/* Multi-day Warsaw calendar dividers and floating Jump to latest button (same grid track as scroller so scrollHeight is untouched). */
+.day-divider {
+  display: flex; align-items: center; gap: 10px;
+  margin: 8px 0 2px; color: var(--ink-muted); font-size: var(--text-xs); font-weight: 500;
+}
+.day-divider::before, .day-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.phone-screen > .phone-top { grid-row: 1; grid-column: 1; }
+.phone-screen > .phone-scroll { grid-row: 2; grid-column: 1; }
+.phone-screen > .jump-latest {
+  grid-row: 2; grid-column: 1; align-self: end; justify-self: end;
+  margin: 0 max(16px, calc((100% - 720px) / 2)) 12px 0; z-index: 4;
+}
+.workspace-pane > header.top { grid-row: 1; grid-column: 1; }
+.workspace-pane > .pane-scroll { grid-row: 2; grid-column: 1; }
+.workspace-pane > .jump-latest {
+  grid-row: 2; grid-column: 1; align-self: end; justify-self: end;
+  margin: 0 16px 12px 0; z-index: 4;
+}
+.context-body.chat-side > .pane-scroll { grid-row: 1; grid-column: 1; }
+.context-body.chat-side > .jump-latest {
+  grid-row: 1; grid-column: 1; align-self: end; justify-self: end;
+  margin: 0 16px 12px 0; z-index: 4;
+}
+.jump-latest {
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-md), var(--inset-specular);
+}

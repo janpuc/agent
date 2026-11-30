@@ -13,7 +13,7 @@
   import { answeredByRoom, focus, isAttentionAnswered, live, projects, refreshProject, rooms, refreshRoom, sentByRoom } from './api';
   import type { ConversationSource } from './api';
   import { needsCount } from './attention';
-  import { backLink, conversationHeaderStatus, focusPhoneDraft, go, href, isReplyToRead, openAtNewestReply, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
+  import { backLink, conversationHeaderStatus, dayDividerBefore, focusPhoneDraft, go, href, isReplyToRead, openAtNewestReply, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
   import type { Route } from './state';
   import type { Snapshot } from './types';
 
@@ -28,14 +28,27 @@
   function isAtBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD;
   }
+  function isFarFromBottom(el: HTMLElement): boolean {
+    return el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight;
+  }
   let chatScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
+  let showJumpLatest = $state(false);
   let stickToBottom = true;
   let lastRoomId = '';
   let lastMessageId = '';
 
   function onChatScroll() {
-    if (chatScroller) stickToBottom = isAtBottom(chatScroller);
+    if (!chatScroller) return;
+    stickToBottom = isAtBottom(chatScroller);
+    showJumpLatest = isFarFromBottom(chatScroller);
+  }
+
+  function jumpToLatest() {
+    if (!chatScroller) return;
+    chatScroller.scrollTop = chatScroller.scrollHeight;
+    stickToBottom = true;
+    showJumpLatest = false;
   }
 
   async function loadEarlier() {
@@ -51,6 +64,7 @@
       if (id === roomId && route.view === 'chat') {
         scroller.scrollTop += scroller.scrollHeight - oldHeight;
         stickToBottom = isAtBottom(scroller);
+        showJumpLatest = isFarFromBottom(scroller);
       }
       delete earlier[roomId];
     } catch { earlier[roomId] = 'failed'; }
@@ -66,6 +80,7 @@
       lastRoomId = '';
       lastMessageId = '';
       stickToBottom = true;
+      showJumpLatest = false;
       return;
     }
     if (route.messageId || !room || !chatScroller) return;
@@ -93,12 +108,14 @@
         if (el) {
           chatScroller.scrollTop = Math.max(0, chatScroller.scrollTop + el.getBoundingClientRect().top - chatScroller.getBoundingClientRect().top - 8);
           stickToBottom = isAtBottom(chatScroller);
+          showJumpLatest = isFarFromBottom(chatScroller);
           return;
         }
       }
       if (stickToBottom) {
         chatScroller.scrollTop = chatScroller.scrollHeight;
       }
+      showJumpLatest = isFarFromBottom(chatScroller);
     });
   });
   $effect(() => {
@@ -197,7 +214,11 @@
             </div>
           {/if}
           {#if earlier[id] === 'failed'}<p class="receipt" role="status">Earlier messages couldn’t be loaded.</p>{/if}
-          {#each roomMessages as message (message.id)}
+          {#each roomMessages as message, idx (message.id)}
+            {@const divider = $live ? dayDividerBefore(roomMessages, idx, snapshot.observedAt) : ''}
+            {#if divider}
+              <div class="day-divider" role="separator" aria-label={divider}><span>{divider}</span></div>
+            {/if}
             {#if message.id === page.firstUnreadId}
               <div class="crumb">First unread at {timeLabel(message.at)}</div>
             {/if}
@@ -208,6 +229,9 @@
             <div><button class="btn sm" type="button" onclick={() => openDialog('receipts')}>Fixture delivery receipts</button></div>
           {/if}
         </div>
+        {#if $live && showJumpLatest}
+          <button type="button" class="btn sm jump-latest" onclick={jumpToLatest}>Jump to latest</button>
+        {/if}
         {#if $live && page.status !== 'closed'}<DecisionNote {snapshot} conversationId={id}/>{/if}
         {#if $live && page.status === 'closed'}
           <footer class="closed-bar" role="status">

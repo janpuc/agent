@@ -255,6 +255,29 @@ export function dayLabel(at: string) {
   const part = (type: string) => parts.find(value => value.type === type)?.value;
   return `${part('weekday')}, ${part('day')} ${part('month')}`;
 }
+export function calendarDayKey(at: string): string {
+  return valid(at) ? calendarDay.format(new Date(at)) : '';
+}
+export function chatDayLabel(at: string, observedAt?: string): string {
+  const key = calendarDayKey(at);
+  if (!key) return '';
+  const obsKey = observedAt && valid(observedAt) ? calendarDayKey(observedAt) : calendarDayKey(new Date().toISOString());
+  return key === obsKey ? 'Today' : dayLabel(at);
+}
+export function dayDividerBefore(messages: readonly Message[], index: number, observedAt?: string): string {
+  const cur = calendarDayKey(messages[index]?.at ?? '');
+  if (!cur) return '';
+  for (let i = index - 1; i >= 0; i--) {
+    const prev = calendarDayKey(messages[i].at);
+    if (prev) return prev === cur ? '' : chatDayLabel(messages[index].at, observedAt);
+  }
+  const obsKey = observedAt && valid(observedAt) ? calendarDayKey(observedAt) : calendarDayKey(new Date().toISOString());
+  const spansMultiple = messages.some(m => {
+    const k = calendarDayKey(m.at);
+    return !!k && k !== cur;
+  });
+  return cur !== obsKey || spansMultiple ? chatDayLabel(messages[index].at, observedAt) : '';
+}
 export const statusClass: Record<Status, string> = { working: 'pass', idle: '', waiting: 'wait', blocked: 'block', stopped: '', unknown: '', closing: 'wait', closed: '' };
 // One label per status on every screen. waiting means items need Jan, closing that the task is ready to close.
 export const statusLabel: Record<Status, string> = { working: 'Working', idle: 'Idle', waiting: 'Needs you', blocked: 'Blocked', stopped: 'Stopped', unknown: 'Unknown', closing: 'Ready to close', closed: 'Closed' };

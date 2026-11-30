@@ -14,7 +14,7 @@
   import Today from './Today.svelte';
   import Usage from './Usage.svelte';
   import DecisionNote from './DecisionNote.svelte';
-  import { conversationHeaderStatus, href, isReplyToRead, openAtNewestReply, openDialog, pages, percentLabel, split, statusClass, statusLabel, wide } from './state';
+  import { conversationHeaderStatus, dayDividerBefore, href, isReplyToRead, openAtNewestReply, openDialog, pages, percentLabel, split, statusClass, statusLabel, wide } from './state';
   import { needsCount } from './attention';
   import type { Route } from './state';
   import type { ProjectDetail, Snapshot } from './types';
@@ -48,15 +48,28 @@
   function isAtBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD;
   }
+  function isFarFromBottom(el: HTMLElement): boolean {
+    return el.scrollHeight - el.scrollTop - el.clientHeight > el.clientHeight;
+  }
   let mainScroller = $state<HTMLDivElement>();
   let asideScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
+  let showJump = $state<Record<'main' | 'aside', boolean>>({ main: false, aside: false });
   const paneStick: Record<'main' | 'aside', boolean> = { main: true, aside: true };
   const paneRoom: Record<'main' | 'aside', string> = { main: '', aside: '' };
   const paneLast: Record<'main' | 'aside', string> = { main: '', aside: '' };
 
   function onPaneScroll(pane: 'main' | 'aside', scroller: HTMLDivElement | undefined) {
-    if (scroller) paneStick[pane] = isAtBottom(scroller);
+    if (!scroller) return;
+    paneStick[pane] = isAtBottom(scroller);
+    showJump[pane] = isFarFromBottom(scroller);
+  }
+
+  function jumpToLatest(pane: 'main' | 'aside', scroller: HTMLDivElement | undefined) {
+    if (!scroller) return;
+    scroller.scrollTop = scroller.scrollHeight;
+    paneStick[pane] = true;
+    showJump[pane] = false;
   }
 
   async function loadEarlier(pane: 'main' | 'aside', roomId: string, scroller: HTMLDivElement | undefined) {
@@ -69,6 +82,7 @@
       await tick();
       scroller.scrollTop += scroller.scrollHeight - oldHeight;
       paneStick[pane] = isAtBottom(scroller);
+      showJump[pane] = isFarFromBottom(scroller);
       delete earlier[roomId];
     } catch { earlier[roomId] = 'failed'; }
   }
@@ -77,6 +91,7 @@
       paneRoom[pane] = '';
       paneLast[pane] = '';
       paneStick[pane] = true;
+      showJump[pane] = false;
       return;
     }
     if (route.messageId || !last) return;
@@ -101,12 +116,14 @@
         if (el) {
           scroller.scrollTop = Math.max(0, scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8);
           paneStick[pane] = isAtBottom(scroller);
+          showJump[pane] = isFarFromBottom(scroller);
           return;
         }
       }
       if (paneStick[pane]) {
         scroller.scrollTop = scroller.scrollHeight;
       }
+      showJump[pane] = isFarFromBottom(scroller);
     });
   }
   function outKey(roomId: string): string {
@@ -204,11 +221,18 @@
           {#if usage && $live}{#if usage.rotationDue}<span class="meta">Rotation due</span>{/if}
           {:else if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
         </div>
-        {#each main?.items ?? [] as message (message.id)}
+        {#each main?.items ?? [] as message, idx (message.id)}
+          {@const divider = $live ? dayDividerBefore(main?.items ?? [], idx, snapshot.observedAt) : ''}
+          {#if divider}
+            <div class="day-divider" role="separator" aria-label={divider}><span>{divider}</span></div>
+          {/if}
           <Message {message} surface="work" conversationId={projectId} sender={project.project.title}/>
         {:else}{#if !($sentByRoom[projectId]?.length || main?.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
         {#if $live}<OutgoingBubbles roomId={projectId} items={main?.items ?? []} receipts={main?.page.receipts ?? []}/>{/if}
       </div>
+      {#if $live && showJump.main}
+        <button type="button" class="btn sm jump-latest" onclick={() => jumpToLatest('main', mainScroller)}>Jump to latest</button>
+      {/if}
       {#if !($live && route.view === 'parallel')}
         {#if $live}<DecisionNote {snapshot} conversationId={projectId}/>{/if}
         <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
@@ -253,7 +277,11 @@
             {/if}
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
             {#if $live && aside.before}<div>{@render more('aside', taskId, asideScroller)}</div>{/if}
-            {#each asideItems as message (message.id)}
+            {#each asideItems as message, idx (message.id)}
+              {@const divider = $live ? dayDividerBefore(asideItems, idx, snapshot.observedAt) : ''}
+              {#if divider}
+                <div class="day-divider" role="separator" aria-label={divider}><span>{divider}</span></div>
+              {/if}
               <Message {message} surface="side" conversationId={taskId} sender={asideTaskId || project.project.title}/>
             {:else}{#if !($sentByRoom[taskId]?.length || aside.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
             {#if $live}<OutgoingBubbles roomId={taskId} items={asideItems} receipts={aside.page.receipts ?? []}/>{/if}
@@ -262,6 +290,9 @@
             <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>
           {/if}
         </div>
+        {#if $live && showJump.aside}
+          <button type="button" class="btn sm jump-latest" onclick={() => jumpToLatest('aside', asideScroller)}>Jump to latest</button>
+        {/if}
         {#if aside && $live && aside.page.status !== 'closed'}<DecisionNote {snapshot} conversationId={taskId}/>{/if}
         {#if aside && $live && aside.page.status === 'closed'}
           <footer class="closed-bar" role="status">
