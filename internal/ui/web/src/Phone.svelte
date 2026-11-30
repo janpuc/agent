@@ -19,7 +19,7 @@
   let id = $derived(route.conversationId ?? $focus.task);
   let room = $derived($rooms[id]);
   let roomMessages = $derived(room?.items.filter(m => !m.surface) ?? []);
-  // From 1050 px live mode shows every screen beside the workspace rail, so this shell steps aside.
+  // From 700 px live mode shows every screen beside the workspace rail, so this shell steps aside.
   let shown = $derived(!($live && $wide) && ['needs', 'projects', 'chat', ...($live ? ['today', 'usage'] : [])].includes(route.view));
   let chatScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});

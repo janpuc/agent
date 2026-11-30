@@ -3,8 +3,8 @@ import { focus, live } from './api';
 import type { Attention, Message, Status } from './types';
 
 export const views = ['home', 'needs', 'projects', 'chat', 'review', 'parallel', 'board', 'focus', 'today', 'usage', 'terminal'] as const;
-// The four top level pages. Live mode shows them in the phone shell under 1050 px and beside the
-// workspace rail from 1050 px.
+// The four top level pages. Live mode shows them in the phone shell under 700 px and beside the
+// workspace rail from 700 px.
 export const pages = ['needs', 'today', 'projects', 'usage'] as const;
 export type View = typeof views[number];
 // unknown marks a hash that names no view, which the fallback view stands in for.
@@ -14,7 +14,7 @@ export function readRoute(): Route {
   const aliases: Record<string, View> = { 'diff-pane': 'review', 'board-pane': 'board', 'side-chat': 'parallel' };
   let saved = 'review';
   try { if (localStorage.getItem('agent-cockpit.layout') === 'parallel') saved = 'parallel'; } catch { /* No local storage. */ }
-  const fallback: View = matchMedia('(max-width: 775px)').matches ? 'needs' : saved === 'parallel' ? 'parallel' : 'review';
+  const fallback: View = matchMedia('(max-width: 699px)').matches ? 'needs' : saved === 'parallel' ? 'parallel' : 'review';
   const view = (views as readonly string[]).includes(oldView) ? oldView as View : aliases[oldView] ?? fallback;
   const id = (x?: string) => x && /^[a-zA-Z0-9_-]{1,64}$/.test(x) ? x : undefined;
   const unknown = location.hash.length > 1 && !(views as readonly string[]).includes(oldView) && !aliases[oldView];
@@ -28,19 +28,26 @@ export function go(view: View, conversationId?: string, messageId?: string) {
   location.hash = href(view, conversationId, messageId);
 }
 export const returnAttention = writable<string>();
-// Breakpoints, one scheme for every live screen:
+// Breakpoints, one consistent scheme for every live screen:
 // - under 700 px (phones): the phone shell, full bleed, with the bottom tab bar
-// - 700 to 1049 px (iPad portrait, narrow windows): the same shell, full bleed, content in a
-//   readable centred column
+// - 700 to 1049 px (iPad portrait, zoomed or narrow Mac windows): the workspace rail beside a
+//   full-width page or single chat pane, never the phone shell or bottom tab bar
 // - from 1050 px (Mac, iPad landscape): the workspace rail beside a wide page, and chats in the
-//   Work layout, a project beside its board and a task beside its project
+//   three-pane Work layout, a project beside its board and a task beside its project
 // Only the fixture preview draws a phone frame.
-const wideQuery = matchMedia('(min-width: 1050px)');
+const wideQuery = matchMedia('(min-width: 700px)');
 export const wide = readable(wideQuery.matches, set => {
   const update = () => set(wideQuery.matches);
   wideQuery.addEventListener('change', update);
   return () => wideQuery.removeEventListener('change', update);
 });
+const splitQuery = matchMedia('(min-width: 1050px)');
+export const split = readable(splitQuery.matches, set => {
+  const update = () => set(splitQuery.matches);
+  splitQuery.addEventListener('change', update);
+  return () => splitQuery.removeEventListener('change', update);
+});
+export const updateReady = writable(false);
 export const drafts = writable<Record<string, string>>({});
 export const focusPhoneDraft = writable<string | undefined>();
 export const previewReceipts = writable<Record<string, boolean>>({});

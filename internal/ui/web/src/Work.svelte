@@ -13,7 +13,7 @@
   import Today from './Today.svelte';
   import Usage from './Usage.svelte';
   import DecisionNote from './DecisionNote.svelte';
-  import { href, openDialog, pages, percentLabel, statusClass, statusLabel, wide } from './state';
+  import { href, openDialog, pages, percentLabel, split, statusClass, statusLabel, wide } from './state';
   import { needsCount } from './attention';
   import type { Route } from './state';
   import type { ProjectDetail, Snapshot } from './types';
@@ -28,8 +28,10 @@
   let aside = $derived($rooms[taskId]);
   let diff = $derived(project?.diffs[0]);
   let usage = $derived(project?.usage);
-  // From 1050 px the four top level pages sit beside the rail like the chats do.
+  // From 700 px the four top level pages sit beside the rail. From 1050 px chats open three-pane
+  // (rail + project chat + context), between 700 and 1049 px chats open two-pane (rail + active chat).
   let page = $derived($live && $wide && (pages as readonly string[]).includes(route.view) ? route.view as typeof pages[number] : undefined);
+  let compactWork = $derived($live && $wide && !$split);
   const pageTitles = { needs: 'Needs you', today: 'Today', projects: 'Projects', usage: 'Usage' };
   let shownView = $derived(['review','parallel','board','focus'].includes(route.view) || !!page);
   const panes = [{ id:'review', title:'Diff' }, { id:'parallel', title:'Task chat' }, { id:'board', title:'Board' }] as const;
@@ -70,7 +72,7 @@
 {/snippet}
 
 <main class="work-stage" hidden={!shownView}>
-  <div class="work" class:focus={route.view === 'focus'} class:paged={!!page}>
+  <div class="work" class:focus={route.view === 'focus'} class:paged={!!page} class:compact={compactWork}>
     <aside class="rail" aria-label="Workspace navigation">
       <nav aria-label="Workspace views">
         <button class="navitem" type="button" aria-keyshortcuts="Meta+K Control+K" onclick={() => openDialog('palette')}><span>Commands</span><kbd aria-hidden="true">⌘K</kbd></button>
@@ -125,7 +127,7 @@
         </div></div>
       </section>
     {:else if project}
-    <section class="workspace-pane" aria-labelledby="primary-title">
+    <section class="workspace-pane" aria-labelledby="primary-title" hidden={compactWork && route.view === 'parallel'}>
       <header class="top">
         <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
           {#if main}<span class={'status ' + statusClass[main.page.status]}>{statusLabel[main.page.status]}</span>{/if}
@@ -135,7 +137,9 @@
             {#if $live}<span class="model-label meta" title={'The model of the latest turn, read from the session log. Change it with /model in the Rex tab.'}>{main.page.model.slice(main.page.model.indexOf('/') + 1)}</span>
             {:else}<button type="button" class="btn sm" onclick={() => openDialog('mac-model')}>{main.page.model}</button>{/if}
           {/if}
-          {#if route.view !== 'focus'}<button type="button" class="btn quiet sm narrow-only" onclick={() => {
+          {#if compactWork}
+            <button type="button" class="btn quiet sm" onclick={() => openDialog('project-sheet')}>Project</button>
+          {:else if route.view !== 'focus'}<button type="button" class="btn quiet sm narrow-only" onclick={() => {
             document.getElementById('workspace-context')?.scrollIntoView({ block: 'start' });
           }}>Context</button>{/if}
           <a class="btn quiet sm" aria-keyshortcuts={route.view === 'focus' ? 'Escape Meta+Shift+L Control+Shift+L' : 'Meta+Shift+L Control+Shift+L'} href={route.view === 'focus' ? href(exitFocus, $live && exitFocus === 'board' ? projectId : undefined) : href('focus', $live ? projectId : undefined)}>
@@ -157,14 +161,19 @@
       <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
     </section>
 
-    <section class="context" id="workspace-context" aria-label="Context pane" hidden={route.view === 'focus'}>
+    <section class="context" id="workspace-context" aria-label="Context pane" hidden={route.view === 'focus' || (compactWork && route.view !== 'parallel')}>
       <header class="top">
-        <div class="segmented" role="group" aria-label="Context view">
-          {#each shownPanes as pane (pane.id)}
-            <a class="seg-btn" href={href(pane.id)} aria-current={route.view === pane.id ? 'page' : undefined}>{pane.title}</a>
-          {/each}
-        </div>
-        <span class="meta">Beside {project.project.title}</span>
+        {#if compactWork}
+          <a class="btn quiet sm bleed-l" href={href('board', projectId)}><Icon name="back"/>{project.project.title}</a>
+          <button type="button" class="btn quiet sm" onclick={() => openDialog('project-sheet')}>Project</button>
+        {:else}
+          <div class="segmented" role="group" aria-label="Context view">
+            {#each shownPanes as pane (pane.id)}
+              <a class="seg-btn" href={href(pane.id)} aria-current={route.view === pane.id ? 'page' : undefined}>{pane.title}</a>
+            {/each}
+          </div>
+          <span class="meta">Beside {project.project.title}</span>
+        {/if}
       </header>
       <section class="context-body stack" hidden={route.view !== 'review'} aria-labelledby="diff-title">
         {#if diff}<Diff {diff}/>{:else}<h2 id="diff-title">Diff</h2><p class="meta">No diff is available for this turn.</p>{/if}

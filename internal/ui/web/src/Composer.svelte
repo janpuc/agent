@@ -26,16 +26,6 @@
     previewReceipts.update(old => ({ ...old, [receiptKey]: true }));
   }
 
-  // The draft grows with its text up to the CSS max height, then scrolls.
-  function grow(node: HTMLTextAreaElement, _text: string) {
-    const fit = () => {
-      node.style.height = 'auto';
-      node.style.height = node.scrollHeight + 'px';
-    };
-    fit();
-    return { update: fit };
-  }
-
   async function submit() {
     if (sending || !draftText.trim()) return;
     const text = draftText;
@@ -100,7 +90,7 @@
   {/if}
   <div class="composer-tray" class:inline={mode === 'phone'}>
     <label class="sr-only" for={'draft-' + mode}>Message for {targetLabel}</label>
-    <textarea id={'draft-' + mode} use:grow={draftText} placeholder={steering ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
+    <textarea id={'draft-' + mode} rows={Math.min(6, Math.max(1, draftText.split('\n').length))} placeholder={steering ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
       const text = e.currentTarget.value;
       drafts.update(old => ({ ...old, [id]: text }));
     }} onkeydown={e => {
@@ -136,7 +126,7 @@
   </div>
   <div class="composer-tray">
     <label class="sr-only" for={'draft-' + mode}>Draft for {title}</label>
-    <textarea id={'draft-' + mode} use:grow={$drafts[id] ?? ''} placeholder={hints[mode]} value={$drafts[id] ?? ''} oninput={e => {
+    <textarea id={'draft-' + mode} rows={Math.min(6, Math.max(1, ($drafts[id] ?? '').split('\n').length))} placeholder={hints[mode]} value={$drafts[id] ?? ''} oninput={e => {
       const text = e.currentTarget.value;
       drafts.update(old => ({ ...old, [id]: text }));
     }} onkeydown={e => {

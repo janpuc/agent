@@ -49,7 +49,7 @@
 .today-framed { grid-template-columns: minmax(0, 1fr); }
 .narrow-only { display: none; }
 
-@media (max-width: 775px) {
+@media (max-width: 699px), (pointer: coarse) {
   :is(.btn, .btn.sm, .btn.xs, .tool-btn, .navitem, .rail .navitem, .segmented .seg-btn,
       dialog .close, .tool-card > summary, .quiet-details summary, .diff-card > summary) { min-height: 44px; }
   .tool-btn, dialog .close { min-width: 44px; }
@@ -143,7 +143,7 @@ dialog:focus-visible { outline: none; }
 .composer-tray textarea:focus-visible { outline: none; }
 /* A disabled primary button reads as unavailable, not as a pressed accent. */
 .btn.primary:disabled { opacity: 1; background: var(--bg-subtle); color: var(--ink-muted); border-color: var(--line); box-shadow: none; }
-@media (max-width: 775px) {
+@media (max-width: 699px), (pointer: coarse) {
   .phone-dialog summary { min-height: 44px; padding-block: 10px; }
   .phone-dialog .closed-task { min-height: 44px; }
   .composer-tray textarea { min-height: 44px; }
@@ -171,18 +171,20 @@ dialog::after {
 @media (pointer: coarse) { .palette-keys { display: none; } }
 
 /* Live layout. One breakpoint scheme for every live screen (see state.ts):
-   under 1050 px the phone shell, full bleed, with content in a readable centred column,
-   from 1050 px the workspace rail beside a wide page or the chat panes.
+   under 700 px the phone shell, full bleed, with the bottom tab bar,
+   700 to 1049 px the workspace rail (192 px) beside a full-width page or single chat pane,
+   from 1050 px the workspace rail (232 px) beside a wide page or two chat/context panes.
    Only the fixture preview keeps the phone frame. */
 .device-stage:not(.framed) {
   grid-template-columns: minmax(0, 1fr);
   padding: 0;
   align-items: stretch;
   background-image: none;
+  min-height: 0;
 }
 .device-stage:not(.framed) .device {
   border: 0; border-radius: 0; box-shadow: none;
-  height: calc(100dvh - 44px - var(--notice-h, 0px)); min-height: 400px;
+  height: 100%; min-height: 0;
 }
 .device-stage:not(.framed) :is(.phone-top, .phone-nav, .composer, .phone-scroll) { padding-inline: max(16px, calc((100% - 720px) / 2)); }
 .device-stage:not(.framed) .decision-note { margin-inline: max(16px, calc((100% - 720px) / 2)); }
@@ -192,18 +194,50 @@ dialog::after {
 .workspace-pane:has(> .decision-note) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .context-body.chat-side:has(> .decision-note) { grid-template-rows: minmax(0, 1fr) auto auto; }
 
-/* The connection notice takes its own row, so the shell below shrinks and the tab bar stays on screen. */
-.live-shell:has(> .status-notice) { --notice-h: 48px; }
+/* Flex column keeps every notice row above the shell so the composer and tab bar stay on screen. */
+.live-shell {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - 44px);
+  min-height: 0;
+}
 .live-shell > .status-notice {
-  margin: 0; max-width: none; height: var(--notice-h); padding: 0 16px;
+  flex: none;
+  margin: 0; max-width: none; height: 48px; padding: 0 16px;
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   border-bottom: 1px solid var(--line); background: var(--waiting-soft);
 }
+.live-shell > .status-notice.update-notice { background: var(--accent-soft); }
 .live-shell > .status-notice .meta { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.live-shell .work-stage { height: calc(100dvh - 44px - var(--notice-h, 0px)); }
+.live-shell > .work-stage,
+.live-shell > .device-stage {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+}
 
-/* Wide pages beside the rail. */
+/* Wide pages and 700 to 1049 px two-pane workspace beside the vertical rail. */
 .work.paged { grid-template-columns: 232px minmax(0, 1fr); }
+.work.compact,
+.work.compact.paged {
+  grid-template-columns: 192px minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+}
+.work.compact.focus { grid-template-columns: minmax(0, 1fr); }
+.work.compact .rail {
+  grid-column: auto;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  border-right: 1px solid var(--line);
+  border-bottom: 0;
+  padding: 12px 10px;
+}
+.work.compact .rail nav { display: grid; flex-direction: initial; flex-wrap: initial; }
+.work.compact .rail section { display: grid; }
+.work.compact .workspace-pane { border-right: 0; }
+.work.compact .context { border-left: 0; }
+.work.compact .page-scroll { padding: 20px 20px 32px; }
 .page-pane { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg-surface); }
 .page-pane .top h1 { font-size: var(--text-md); }
 .page-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px 28px 40px; }

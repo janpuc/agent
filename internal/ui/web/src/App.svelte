@@ -3,7 +3,7 @@
   import { get } from 'svelte/store';
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, timeLabel, toggleTheme, wide } from './state';
+  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, timeLabel, toggleTheme, updateReady, wide } from './state';
   import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -204,8 +204,8 @@
 
 <header class="band">
   <a class="brand" href={$live ? href('needs') : href('home')}><Mark size={22}/>Rex</a>
-  <!-- Phone, Mac and Terminal switch preview layouts of the fixtures. The live app has the bottom bar. -->
-  <nav aria-label="Cockpit screens" hidden={$live}>
+  <!-- Phone, Mac and Terminal switch preview layouts of the fixtures only, never visible while loading or in live mode. -->
+  <nav aria-label="Cockpit screens" hidden={$snapshot?.mode !== 'fixtures'}>
     {#each nav as item (item.id)}
       <a href={href(item.id)} aria-current={(item.views as readonly string[]).includes($route.view) ? 'page' : undefined}>{item.label}</a>
     {/each}
@@ -217,7 +217,13 @@
 
 {#if ready && $snapshot}
   <div data-cockpit-ready class:live-shell={$live}>
-    {#if $health === 'stale' || workspaceUnavailable}
+    {#if $updateReady}
+      <div class="status-notice update-notice">
+        <p class="meta" role="status"><strong>A new version is ready.</strong> Send or copy your draft, then reload.</p>
+        <button class="btn quiet sm" type="button" onclick={() => location.reload()}>Reload</button>
+      </div>
+    {/if}
+    {#if !online || $health === 'stale' || workspaceUnavailable}
       <div class="status-notice">
         <p class="meta" role="status" title={$live ? 'The cockpit reconnects by itself when the host answers again.' : 'The fixture source is unreachable.'}><strong>{online ? 'Connection lost' : 'Offline'}</strong>. Data from {timeLabel($snapshot.observedAt)}.</p>
         <button class="btn quiet sm" type="button" onclick={connect} disabled={retrying}>{retrying ? 'Retrying' : 'Retry'}</button>
@@ -248,7 +254,7 @@
       {/if}
       <button class="btn sm" type="button" onclick={connect} disabled={retrying}>{retrying ? 'Retrying' : 'Retry connection'}</button>
     {:else}
-      <p class="meta" role="status">{$live ? 'Loading workspace' : 'Loading synthetic workspace'}</p>
+      <p class="meta" role="status">{$snapshot?.mode === 'fixtures' ? 'Loading synthetic workspace' : 'Loading workspace'}</p>
     {/if}
   </main>
 {/if}

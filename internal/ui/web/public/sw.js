@@ -33,6 +33,8 @@ self.addEventListener('activate', (event) => {
         })
         .map((request) => cache.delete(request)))))
       .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then((clients) => clients.forEach((client) => client.postMessage({ type: 'cockpit-sw-active', shell: SHELL })))
   );
 });
 
@@ -40,12 +42,26 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // Only an exact same-origin shell URL without a query is answered from the cache. Everything
-  // else goes to the network untouched.
+  // Only an exact same-origin shell URL without a query is handled here. Everything else
+  // (including every API route, SSE stream and encoded path) goes to the network untouched.
   if (url.origin !== self.location.origin || url.search !== '' || !SHELL.includes(url.pathname)) return;
+  // Navigations to / and /index.html go network-first with the precached shell as offline
+  // fallback, so the first reload after a deploy immediately loads the new build without
+  // writing anything to the cache at runtime.
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' })
+        .then((response) => {
+          if (response && response.ok) return response;
+          return caches.open(CACHE).then((cache) => cache.match(url.pathname, { ignoreVary: true })).then((cached) => cached || response);
+        })
+        .catch(() => caches.open(CACHE).then((cache) => cache.match(url.pathname, { ignoreVary: true })))
+    );
+    return;
+  }
   event.respondWith(
     caches.open(CACHE)
-      .then((cache) => cache.match(url.pathname))
+      .then((cache) => cache.match(url.pathname, { ignoreVary: true }))
       .then((cached) => cached || fetch(request))
   );
 });

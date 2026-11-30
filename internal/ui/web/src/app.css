@@ -1414,19 +1414,19 @@ dialog .dialog-actions { margin-top: 14px; }
 /* ==========================================================================
    Responsive Breakpoints
    ========================================================================== */
-@media (max-width: 1050px) {
+@media (max-width: 1049px) {
   .tour { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .top .desktop-key { display: none; }
   .work { grid-template-columns: 188px minmax(0, 1fr) minmax(0, 1fr); }
 }
 
-@media (775px < width <= 980px) {
-  .work {
+@media (699px < width <= 980px) {
+  .work:not(.compact) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: auto minmax(0, 1fr);
   }
-  .work.focus { grid-template-rows: minmax(0, 1fr); }
-  .rail {
+  .work:not(.compact).focus { grid-template-rows: minmax(0, 1fr); }
+  .work:not(.compact) .rail {
     grid-column: 1 / -1;
     flex-direction: row;
     align-items: center;
@@ -1436,11 +1436,11 @@ dialog .dialog-actions { margin-top: 14px; }
     gap: 6px;
     padding: 8px 14px;
   }
-  .rail nav { display: flex; flex-wrap: wrap; gap: 4px; }
-  .rail :is(section, .foot) { display: none; }
+  .work:not(.compact) .rail nav { display: flex; flex-wrap: wrap; gap: 4px; }
+  .work:not(.compact) .rail :is(section, .foot) { display: none; }
 }
 
-@media (max-width: 775px) {
+@media (max-width: 699px) {
   .band { padding: 0 12px; gap: 8px; }
   .band nav { gap: 2px; }
   .band nav a { padding: 5px 8px; font-size: 12.5px; }
