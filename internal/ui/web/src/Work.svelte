@@ -164,7 +164,7 @@
         </div></div>
       </section>
     {:else if project}
-    <section class="workspace-pane" aria-labelledby="primary-title" hidden={compactWork && route.view === 'parallel'}>
+    <section class="workspace-pane" class:no-composer={$live && route.view === 'parallel'} aria-labelledby="primary-title" hidden={compactWork && route.view === 'parallel'}>
       <header class="top">
         <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
           {#if main}<span class={'status ' + statusClass[main.page.status]}>{statusLabel[main.page.status]}</span>{/if}
@@ -195,14 +195,22 @@
         {:else}{#if !($sentByRoom[projectId]?.length || main?.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
         {#if $live}<OutgoingBubbles roomId={projectId} items={main?.items ?? []} receipts={main?.page.receipts ?? []}/>{/if}
       </div>
-      {#if $live}<DecisionNote {snapshot} conversationId={projectId}/>{/if}
-      <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
+      {#if !($live && route.view === 'parallel')}
+        {#if $live}<DecisionNote {snapshot} conversationId={projectId}/>{/if}
+        <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
+      {/if}
     </section>
 
     <section class="context" id="workspace-context" aria-label="Context pane" hidden={route.view === 'focus' || (compactWork && route.view !== 'parallel')}>
       <header class="top">
         {#if compactWork}
           <a class="btn quiet sm bleed-l" href={href('board', projectId)}><Icon name="back"/>{project.project.title}</a>
+          {#if route.view === 'parallel' && aside}
+            <div class="top-title">
+              <h2 id="side-title" class="truncate">{$live && asideTaskId ? asideTaskId : aside.page.title}</h2>
+              <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
+            </div>
+          {/if}
           <button type="button" class="btn quiet sm" onclick={() => openDialog('project-sheet')}>Project</button>
         {:else}
           <div class="segmented" role="group" aria-label="Context view">
@@ -210,7 +218,14 @@
               <a class="seg-btn" href={href(pane.id)} aria-current={route.view === pane.id ? 'page' : undefined}>{pane.title}</a>
             {/each}
           </div>
-          <span class="meta">Beside {project.project.title}</span>
+          {#if route.view === 'parallel' && aside}
+            <div class="top-title">
+              <h2 id="side-title" class="truncate">{$live && asideTaskId ? asideTaskId : aside.page.title}</h2>
+              <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
+            </div>
+          {:else}
+            <span class="meta">{project.project.title}</span>
+          {/if}
         {/if}
       </header>
       <section class="context-body stack" hidden={route.view !== 'review'} aria-labelledby="diff-title">
@@ -219,15 +234,9 @@
       <section class="context-body chat-side" hidden={route.view !== 'parallel'} aria-labelledby="side-title">
         <div class="pane-scroll turns" aria-label="Task conversation" bind:this={asideScroller} onscroll={() => onPaneScroll('aside', asideScroller)}>
           {#if aside}
-            <div class="spread">
-              {#if $live && asideTaskId}
-                <div class="chat-heading"><p class="eyebrow">Task conversation</p><h2 id="side-title">{asideTaskId}</h2>
-                  {#if aside.page.title !== asideTaskId}<p class="muted body-sm clamp-2" title={aside.page.title}>{aside.page.title}</p>{/if}</div>
-              {:else}
-                <div><p class="eyebrow">Task conversation</p><h2 id="side-title">{aside.page.title}</h2></div>
-              {/if}
-              <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
-            </div>
+            {#if $live && asideTaskId && aside.page.title !== asideTaskId}
+              <p class="muted body-sm clamp-2" title={aside.page.title}>{aside.page.title}</p>
+            {/if}
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
             {#if $live && aside.before}<div>{@render more('aside', taskId, asideScroller)}</div>{/if}
             {#each asideItems as message (message.id)}

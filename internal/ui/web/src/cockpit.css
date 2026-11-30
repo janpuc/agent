@@ -207,6 +207,7 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
 :is(.phone-column, .page-body) > .attention + .attention { margin-top: 10px; }
 .phone-screen:has(> .decision-note) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
 .workspace-pane:has(> .decision-note) { grid-template-rows: auto minmax(0, 1fr) auto auto; }
+.workspace-pane.no-composer { grid-template-rows: auto minmax(0, 1fr); }
 .context-body.chat-side:has(> .decision-note) { grid-template-rows: minmax(0, 1fr) auto auto; }
 
 /* Flex column keeps every notice row above the shell so the composer and tab bar stay on screen. */
