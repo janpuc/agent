@@ -254,7 +254,7 @@
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
             {#if $live && aside.before}<div>{@render more('aside', taskId, asideScroller)}</div>{/if}
             {#each asideItems as message (message.id)}
-              <Message {message} surface="side" conversationId={taskId} sender={project.project.title}/>
+              <Message {message} surface="side" conversationId={taskId} sender={asideTaskId || project.project.title}/>
             {:else}{#if !($sentByRoom[taskId]?.length || aside.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
             {#if $live}<OutgoingBubbles roomId={taskId} items={asideItems} receipts={aside.page.receipts ?? []}/>{/if}
           {:else}

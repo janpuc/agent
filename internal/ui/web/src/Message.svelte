@@ -8,7 +8,7 @@
   let { message, surface, conversationId, context, sender }: {
     message: Message; surface: 'phone' | 'work' | 'side' | 'terminal'; conversationId: string; context?: string; sender?: string;
   } = $props();
-  let senderLabel = $derived(sender || context || (conversationId.includes('__') ? conversationId.slice(0, conversationId.indexOf('__')) : conversationId) || 'Agent');
+  let senderLabel = $derived(sender || (conversationId.includes('__') ? conversationId.slice(conversationId.indexOf('__') + 2) : (context || conversationId)) || 'Agent');
   let anchor = $derived(surface + '-' + message.id);
   let receipt = $derived('decision-' + (message.decision?.messageId ?? message.id));
   let toolStats = $derived.by(() => {
