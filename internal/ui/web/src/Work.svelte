@@ -187,11 +187,11 @@
       <div class="pane-scroll turns" aria-label="Project conversation" bind:this={mainScroller} onscroll={() => onPaneScroll('main', mainScroller)}>
         <div class="spread">
           {#if $live && main?.before}{@render more('main', projectId, mainScroller)}{:else}<span></span>{/if}
-          {#if usage && $live}<span class="meta" title="Pi session generation of this project. Rotation due means the agent offers /rotate after its current task.">Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</span>
+          {#if usage && $live}{#if usage.rotationDue}<span class="meta">Rotation due</span>{/if}
           {:else if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
         </div>
         {#each main?.items ?? [] as message (message.id)}
-          <Message {message} surface="work" conversationId={projectId}/>
+          <Message {message} surface="work" conversationId={projectId} sender={project.project.title}/>
         {:else}{#if !($sentByRoom[projectId]?.length || main?.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
         {#if $live}<OutgoingBubbles roomId={projectId} items={main?.items ?? []} receipts={main?.page.receipts ?? []}/>{/if}
       </div>
@@ -240,7 +240,7 @@
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
             {#if $live && aside.before}<div>{@render more('aside', taskId, asideScroller)}</div>{/if}
             {#each asideItems as message (message.id)}
-              <Message {message} surface="side" conversationId={taskId}/>
+              <Message {message} surface="side" conversationId={taskId} sender={project.project.title}/>
             {:else}{#if !($sentByRoom[taskId]?.length || aside.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
             {#if $live}<OutgoingBubbles roomId={taskId} items={asideItems} receipts={aside.page.receipts ?? []}/>{/if}
           {:else}

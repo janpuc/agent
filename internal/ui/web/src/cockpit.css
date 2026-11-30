@@ -289,6 +289,7 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
 }
 .usage-meter.warn { --bar: var(--waiting-dot); }
 .usage-meter.high { --bar: var(--blocked-dot); }
+.usage-meter.stale { --bar: var(--ink-muted); }
 .usage-meter::-webkit-progress-bar { background: transparent; }
 .usage-meter::-webkit-progress-value { background: var(--bar); border-radius: 99px; }
 .usage-meter::-moz-progress-bar { background: var(--bar); border-radius: 99px; }

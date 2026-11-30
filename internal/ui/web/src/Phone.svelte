@@ -189,7 +189,7 @@
             {#if message.id === page.firstUnreadId}
               <div class="crumb">First unread at {timeLabel(message.at)}</div>
             {/if}
-            <Message {message} surface="phone" context={page.projectId} conversationId={id}/>
+            <Message {message} surface="phone" context={page.projectId} conversationId={id} sender={project?.title ?? page.projectId}/>
           {:else}{#if !($sentByRoom[id]?.length || page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet. Send a message below.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
           {#if $live}<OutgoingBubbles roomId={id} items={roomMessages} receipts={page.receipts ?? []}/>{/if}
           {#if !$live && page.receipts?.length}

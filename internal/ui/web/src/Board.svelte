@@ -14,7 +14,7 @@
 
 <div class="spread">
   <div><p class="eyebrow">{project.project.title} / Tasks</p><h2 id="board-title">Task board</h2></div>
-  <span class="count">{project.openTasks} of {project.taskLimit} open</span>
+  <span class="count">{project.openTasks} of {project.taskLimit} task slots used</span>
 </div>
 <div class="board">
   {#each columns as column (column.id)}

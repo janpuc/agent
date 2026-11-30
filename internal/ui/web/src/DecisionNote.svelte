@@ -14,6 +14,6 @@
   <aside class="decision-note" class:blocker={item.kind === 'blocker' && !answered} class:answered={answered} aria-label={answered ? 'Answer sent' : item.label}>
     <p class="spread"><span class={'status ' + (answered ? 'pass' : attentionClass[item.kind])}>{answered ? 'Answer sent' : item.label}</span><time class="meta" datetime={item.at}>{timeLabel(item.at)}</time></p>
     <p class="body-sm decision-text">{item.title}</p>
-    <p class="meta">{answered ? 'Answer sent, waiting for the agent.' : 'Answer below. The agent reads it at its next idle point.'}</p>
+    <p class="meta">{answered ? 'Answer sent, waiting for the agent.' : 'Answer below. The agent will read it when ready.'}</p>
   </aside>
 {/if}

@@ -33,7 +33,7 @@
     return soon ? `Resets in ${untilLabel(pool.resetsAt, readAt)}, at ${timeLabel(pool.resetsAt)}` : `Resets ${dayTimeLabel(pool.resetsAt, readAt)}`;
   }
   function nextStep(sub: typeof subscriptions[number]) {
-    if (sub.stale) return `Last read ${ageLabel(sub.stale.observedAt ?? '', readAt)}, so the real numbers may be higher. Open a Pi session on this host: its footer shows why the refresh fails.`;
+    if (sub.stale) return `Last read ${ageLabel(sub.stale.observedAt ?? '', readAt)}, so the real numbers may be higher. Check the provider login on this host to refresh it.`;
     const pool = sub.fullest;
     const until = pool.resetsAt ? ' until it resets ' + dayTimeLabel(pool.resetsAt, readAt) : '';
     return `${windowLabel(pool.window)} is at ${percentLabel(pool.usedPercent)}. Give new work to another subscription${until}.`;
@@ -43,7 +43,7 @@
 <div class="usage-page" class:usage-wide={wide}>
   <p class="muted body-sm">How much of each AI subscription the agents have used in its current window. A window starts again at 0% when it resets.</p>
   {#if source}
-    <p class="meta">Read at {timeLabel(readAt)}. Pi sessions on this host update these numbers while they run.</p>
+    <p class="meta">Updated at {timeLabel(readAt)}.</p>
     <ul class="usage-legend meta" aria-label="Levels">
       <li><span class="status pass">Has room</span> under 70%</li>
       <li><span class="status wait">Getting full</span> 70 to 84%</li>
@@ -67,7 +67,7 @@
           {#each sub.pools as pool (pool.window)}
             <div class="usage-window">
               <p class="spread"><span class="body-sm">{windowLabel(pool.window)}</span><span class="body-sm num">{percentLabel(pool.usedPercent)} used</span></p>
-              <progress class={'usage-meter ' + level(pool.usedPercent)} value={pool.usedPercent} max="100" aria-label={sub.name + ', ' + windowLabel(pool.window) + ', ' + percentLabel(pool.usedPercent) + ' used'}></progress>
+              <progress class={'usage-meter ' + (pool.stale || sub.stale ? 'stale' : level(pool.usedPercent))} value={pool.usedPercent} max="100" aria-label={sub.name + ', ' + windowLabel(pool.window) + ', ' + percentLabel(pool.usedPercent) + ' used'}></progress>
               <p class="meta">{resetLabel(pool)}</p>
             </div>
           {/each}
@@ -76,7 +76,7 @@
       {:else}<p class="meta">No subscription usage was reported on this host.</p>{/each}
     </div>
   {:else if source === null}
-    <p class="meta" role="status">This host reports no usage. The Pi usage footer writes it while a session runs.</p>
+    <p class="meta" role="status">No subscription usage reported yet.</p>
   {:else}
     <p class="meta" role="status">Loading usage</p>
   {/if}

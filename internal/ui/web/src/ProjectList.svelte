@@ -7,7 +7,7 @@
   let { snapshot, grid = false }: { snapshot: Snapshot; grid?: boolean } = $props();
 </script>
 
-<p class="meta spread"><span>{$live ? 'This host' : 'Synthetic workspace'}</span><span>{countLabel(snapshot.projects.length, 'project')}</span></p>
+<p class="meta spread"><span>{$live ? 'All projects' : 'Synthetic workspace'}</span><span>{countLabel(snapshot.projects.length, 'project')}</span></p>
 <div class={grid ? 'project-grid' : 'stack'}>
   {#each snapshot.projects as project (project.id)}
     {#if project.id === 'scratch' && !$live}

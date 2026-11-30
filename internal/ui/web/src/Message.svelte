@@ -5,9 +5,10 @@
   import { countLabel, href, messageActions, openDialog, previewReceipts, timeLabel } from './state';
   import type { Message } from './types';
 
-  let { message, surface, conversationId, context }: {
-    message: Message; surface: 'phone' | 'work' | 'side' | 'terminal'; conversationId: string; context?: string;
+  let { message, surface, conversationId, context, sender }: {
+    message: Message; surface: 'phone' | 'work' | 'side' | 'terminal'; conversationId: string; context?: string; sender?: string;
   } = $props();
+  let senderLabel = $derived(sender || context || (conversationId.includes('__') ? conversationId.slice(0, conversationId.indexOf('__')) : conversationId) || 'Agent');
   let anchor = $derived(surface + '-' + message.id);
   let receipt = $derived('decision-' + (message.decision?.messageId ?? message.id));
   let toolStats = $derived.by(() => {
@@ -74,7 +75,7 @@
   </article>
 {:else}
   <article class="message" id={anchor} tabindex="-1">
-    <p class="byline"><span>Rex agent</span><time datetime={message.at}>{timeLabel(message.at)}</time></p>
+    <p class="byline"><span>{senderLabel}</span><time datetime={message.at}>{timeLabel(message.at)}</time></p>
     {#if message.heading}<h2 class="turn-heading">{message.heading}</h2>{/if}
     <Markdown text={message.markdown}/>
     {#if message.evidence && surface !== 'side'}
