@@ -40,6 +40,8 @@
   let shownPanes = $derived($live ? panes.filter(pane => pane.id !== 'review') : panes);
   let exitFocus = $derived<'board' | 'review' | 'parallel'>($live && reviewPreset === 'review' ? 'board' : reviewPreset);
   let asideTaskId = $derived(aside && 'taskId' in aside.page.identity ? aside.page.identity.taskId : '');
+  let asideClosed = $derived(!!(aside && aside.page.status === 'closed'));
+  let hideMainComposer = $derived($live && route.view === 'parallel' && !asideClosed);
   let asideItems = $derived(aside?.items.filter(m => !m.surface && !m.relatedTaskId && ($live || m.role !== 'system')) ?? []);
 
   // Live panes open on the newest turn, stick to the bottom only if the user was already there,
@@ -195,7 +197,7 @@
         </div></div>
       </section>
     {:else if project}
-    <section class="workspace-pane" class:no-composer={$live && route.view === 'parallel'} aria-labelledby="primary-title" hidden={compactWork && route.view === 'parallel'}>
+    <section class="workspace-pane" class:no-composer={hideMainComposer} aria-labelledby="primary-title" hidden={compactWork && route.view === 'parallel'}>
       <header class="top">
         <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
           {#if mainHeaderStatus}<span class={'status ' + mainHeaderStatus.cls}>{mainHeaderStatus.label}</span>{/if}
@@ -233,7 +235,7 @@
       {#if $live && showJump.main}
         <button type="button" class="btn sm jump-latest" onclick={() => jumpToLatest('main', mainScroller)}>Jump to latest</button>
       {/if}
-      {#if !($live && route.view === 'parallel')}
+      {#if !hideMainComposer}
         {#if $live}<DecisionNote {snapshot} conversationId={projectId}/>{/if}
         <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
       {/if}
@@ -297,7 +299,7 @@
         {#if aside && $live && aside.page.status === 'closed'}
           <footer class="closed-bar" role="status">
             <span class="meta">This task is closed.</span>
-            <a class="btn quiet sm xs" href={href('board', aside.page.projectId)}>Open project chat</a>
+            <a class="btn quiet sm xs" href={href('board', aside.page.projectId)}>{compactWork ? 'Open project chat' : 'Open task board'}</a>
           </footer>
         {:else if aside}
           <Composer id={taskId} title={aside.page.title} mode="side" working={aside.page.status === 'working'}/>
