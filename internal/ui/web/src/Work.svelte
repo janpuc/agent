@@ -154,8 +154,7 @@
 
     {#if page}
       <section class="page-pane" aria-labelledby="page-title">
-        <header class="top"><h1 id="page-title">{pageTitles[page]}</h1>
-          <button type="button" class="btn quiet sm" onclick={() => openDialog('search')}>Search</button></header>
+        <header class="top"><h1 id="page-title">{pageTitles[page]}</h1></header>
         <div class="page-scroll"><div class="page-body" class:page-grid={page === 'projects' || page === 'usage'}>
           {#if page === 'needs'}<NeedsList {snapshot} idPrefix="wide-attention-"/>
           {:else if page === 'projects'}<ProjectList {snapshot} grid/>

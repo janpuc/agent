@@ -1,7 +1,7 @@
 <script lang="ts">
   import { live } from './api';
   import Markdown from './Markdown.svelte';
-  import { href, openDialog } from './state';
+  import { dayTimeLabel, href, openDialog, plainText } from './state';
   import type { ProjectDetail } from './types';
   let { project }: { project: ProjectDetail } = $props();
   const columns = [
@@ -35,7 +35,12 @@
 </div>
 <div class="card surface">
   <h3>Requests and folds</h3>
-  {#each project.requests as request (request.id)}<p class="meta spread"><span>{request.title}</span><span>{request.kind} / {request.status}</span></p>{:else}<p class="meta">No requests or folds.</p>{/each}
+  {#each project.requests as request (request.id)}
+    <p class="meta spread">
+      <span class="truncate" title={plainText(request.summary)}>{request.title}, {request.kind} {request.status}</span>
+      <time datetime={request.at}>{dayTimeLabel(request.at, project.observedAt)}</time>
+    </p>
+  {:else}<p class="meta">No requests or folds.</p>{/each}
 </div>
 <div class="card surface">
   <h3>Notes</h3>

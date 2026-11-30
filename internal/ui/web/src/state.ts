@@ -118,14 +118,15 @@ export function openDialog(id: string) {
 export function closeDialog({ currentTarget }: Event) {
   if (!(currentTarget instanceof HTMLDialogElement)) return;
   if (document.querySelector('dialog[open]')) return;
-  const shouldPop = dialogHistoryEntry && !closingFromHistory && !navigatingFromDialog;
+  const navigating = navigatingFromDialog;
+  const shouldPop = dialogHistoryEntry && !closingFromHistory && !navigating;
   dialogHistoryEntry = false;
   closingFromHistory = false;
   navigatingFromDialog = false;
   if (shouldPop) {
     try { history.back(); } catch { /* Ignore history errors. */ }
   }
-  if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
+  if (!navigating && modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
   modalOpener = undefined;
 }
 export function dismiss(event?: Event) {

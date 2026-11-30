@@ -313,6 +313,11 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
 .decision-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .model-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
 .usage-legend { list-style: none; padding: 0; }
+/* Subtle bottom scroll fade on the desktop sidebar so clipped projects stay discoverable. */
+.rail::after {
+  content: ''; display: block; flex: none; position: sticky; bottom: -12px; height: 28px; margin: auto -10px -12px;
+  background: linear-gradient(transparent, var(--bg-canvas)); pointer-events: none;
+}
 .phone-top.chat-top { padding-block: 0 6px; gap: 2px; }
 .chat-title-row { gap: 8px; min-width: 0; }
 .chat-title-row h1 { font-size: 1.0625rem; line-height: 1.25; }

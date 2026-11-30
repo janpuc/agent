@@ -17,12 +17,15 @@
   const level = (used: number): Level => used >= 85 ? 'high' : used >= 70 ? 'warn' : 'ok';
   const levelLabel: Record<Level, string> = { ok: 'Has room', warn: 'Getting full', high: 'Nearly used up' };
   const levelClass: Record<Level, string> = { ok: 'pass', warn: 'wait', high: 'block' };
+  const windowOrder: Record<string, number> = { '5h': 0, day: 1, week: 2, month: 3 };
+  const windowRank = (key: string) => windowOrder[key.split(':')[0]] ?? 99;
   let subscriptions = $derived(Object.entries((source?.pools ?? []).reduce<Record<string, Pool[]>>((all, pool) =>
     ({ ...all, [pool.name]: [...(all[pool.name] ?? []), pool] }), {}))
     .map(([name, pools]) => {
-      const stale = pools.find(pool => pool.stale);
-      const fullest = pools.reduce((a, b) => b.usedPercent > a.usedPercent ? b : a);
-      return { name, pools, stale, fullest, level: level(fullest.usedPercent) };
+      const sorted = [...pools].sort((a, b) => windowRank(a.window) - windowRank(b.window) || a.window.localeCompare(b.window));
+      const stale = sorted.find(pool => pool.stale);
+      const fullest = sorted.reduce((a, b) => b.usedPercent > a.usedPercent ? b : a);
+      return { name, pools: sorted, stale, fullest, level: level(fullest.usedPercent) };
     }));
   let alerts = $derived(subscriptions.filter(sub => sub.stale || sub.level === 'high'));
 
