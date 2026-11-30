@@ -6,8 +6,8 @@
 // SHELL to that file list, so a new build installs a new cache and drops the old one. The
 // development server keeps this short list.
 
-const CACHE = 'cockpit-3c40527668db';
-const SHELL = ["/","/apple-touch-icon.png","/assets/Geist-Variable-BNK-hTUD.woff2","/assets/index-DPg7NGit.css","/assets/index-bqKmgood.js","/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2","/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2","/favicon.svg","/icon-192.png","/icon-512.png","/icon.svg","/index.html","/manifest.webmanifest","/maskable-512.png","/theme.js"];
+const CACHE = 'cockpit-3dc060c2fbce';
+const SHELL = ["/","/apple-touch-icon.png","/assets/Geist-Variable-BNK-hTUD.woff2","/assets/index-5n8io-m5.css","/assets/index-D49nmh_I.js","/assets/jetbrains-mono-latin-ext-wght-normal-DBQx-q_a.woff2","/assets/jetbrains-mono-latin-wght-normal-B9CIFXIH.woff2","/favicon.svg","/icon-192.png","/icon-512.png","/icon.svg","/index.html","/manifest.webmanifest","/maskable-512.png","/theme.js"];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -33,6 +33,8 @@ self.addEventListener('activate', (event) => {
         })
         .map((request) => cache.delete(request)))))
       .then(() => self.clients.claim())
+      .then(() => self.clients.matchAll({ type: 'window' }))
+      .then((clients) => clients.forEach((client) => client.postMessage({ type: 'cockpit-sw-active', shell: SHELL })))
   );
 });
 
@@ -40,12 +42,26 @@ self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
-  // Only an exact same-origin shell URL without a query is answered from the cache. Everything
-  // else goes to the network untouched.
+  // Only an exact same-origin shell URL without a query is handled here. Everything else
+  // (including every API route, SSE stream and encoded path) goes to the network untouched.
   if (url.origin !== self.location.origin || url.search !== '' || !SHELL.includes(url.pathname)) return;
+  // Navigations to / and /index.html go network-first with the precached shell as offline
+  // fallback, so the first reload after a deploy immediately loads the new build without
+  // writing anything to the cache at runtime.
+  if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+    event.respondWith(
+      fetch(request, { cache: 'no-store' })
+        .then((response) => {
+          if (response && response.ok) return response;
+          return caches.open(CACHE).then((cache) => cache.match(url.pathname, { ignoreVary: true })).then((cached) => cached || response);
+        })
+        .catch(() => caches.open(CACHE).then((cache) => cache.match(url.pathname, { ignoreVary: true })))
+    );
+    return;
+  }
   event.respondWith(
     caches.open(CACHE)
-      .then((cache) => cache.match(url.pathname))
+      .then((cache) => cache.match(url.pathname, { ignoreVary: true }))
       .then((cached) => cached || fetch(request))
   );
 });
