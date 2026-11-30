@@ -30,12 +30,17 @@ export function go(view: View, conversationId?: string, messageId?: string) {
 export const returnAttention = writable<string>();
 export type BackLink = { label: string; href: string };
 const defaultBack: BackLink = { label: 'Needs you', href: '#needs' };
+const projectsBack: BackLink = { label: 'Projects', href: '#projects' };
 let backTrail: BackLink[] = [];
-export const backLink = writable<BackLink>(defaultBack);
+function fallbackBackFor(r: Route): BackLink {
+  if (r.view === 'chat' && r.conversationId && !r.conversationId.includes('__')) return projectsBack;
+  return defaultBack;
+}
+export const backLink = writable<BackLink>(fallbackBackFor(readRoute()));
 
 function linkForRoute(r: Route): BackLink | undefined {
-  if (r.view === 'projects') return { label: 'Projects', href: href('projects') };
-  if (r.view === 'needs') return { label: 'Needs you', href: href('needs') };
+  if (r.view === 'projects') return projectsBack;
+  if (r.view === 'needs') return defaultBack;
   if (r.view === 'today') return { label: 'Today', href: href('today') };
   if (r.view === 'usage') return { label: 'Usage', href: href('usage') };
   if (r.view === 'chat' && r.conversationId) {
@@ -52,17 +57,39 @@ export function recordNavigation(prev: Route, next: Route) {
     return;
   }
   if (next.view !== 'chat') return;
-  if (prev.view === next.view && prev.conversationId === next.conversationId) return;
+  if (prev.view === next.view && prev.conversationId === next.conversationId) {
+    if (!backTrail.length) backLink.set(fallbackBackFor(next));
+    return;
+  }
   const nextHref = href('chat', next.conversationId);
   if (backTrail.length && backTrail[backTrail.length - 1].href === nextHref) {
     backTrail = backTrail.slice(0, -1);
-    backLink.set(backTrail[backTrail.length - 1] ?? defaultBack);
+    backLink.set(backTrail[backTrail.length - 1] ?? fallbackBackFor(next));
     return;
   }
-  const origin = linkForRoute(prev);
-  if (origin && origin.href !== nextHref) {
-    backTrail = [...backTrail.slice(-5), origin];
-    backLink.set(origin);
+  if ((pages as readonly string[]).includes(prev.view)) {
+    const origin = linkForRoute(prev);
+    if (origin) {
+      backTrail = [origin];
+      backLink.set(origin);
+    }
+    return;
+  }
+  if (prev.view === 'chat' && prev.conversationId && next.conversationId && !prev.conversationId.includes('__') && next.conversationId.startsWith(prev.conversationId + '__')) {
+    const origin = linkForRoute(prev);
+    if (origin && origin.href !== nextHref) {
+      backTrail = [...backTrail.slice(-5), origin];
+      backLink.set(origin);
+    }
+    return;
+  }
+  // Direct jump from a sibling or unrelated chat: never name the sibling chat as Back.
+  backTrail = [];
+  if (next.conversationId?.includes('__')) {
+    const parentId = next.conversationId.slice(0, next.conversationId.indexOf('__'));
+    backLink.set({ label: parentId, href: href('chat', parentId) });
+  } else {
+    backLink.set(fallbackBackFor(next));
   }
 }
 // Breakpoints, one consistent scheme for every live screen:

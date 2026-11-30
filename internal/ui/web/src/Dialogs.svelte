@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import { focus, live, projects, refreshProject, refreshRoom, rooms } from './api';
-  import { ageLabel, captureDraft, closeDialogsOnNavigation, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, timeLabel, wide, windowLabel } from './state';
+  import { ageLabel, captureDraft, closeDialogsOnNavigation, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, nextTheme, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, theme, themeLabel, timeLabel, toggleTheme, wide, windowLabel } from './state';
   import type { Pool } from './types';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
@@ -38,7 +38,7 @@
     ({ ...all, [pool.name]: [...(all[pool.name] ?? []), pool] }), {})));
   let receipts = $derived($rooms[activeTarget]?.page.receipts ?? []);
   let initialModel = $derived($rooms[$focus.main]?.page.model);
-  type PaletteItem = { key: string; title: string; description: string; goTo?: View; conversationId?: string; dialog?: string };
+  type PaletteItem = { key: string; title: string; description: string; keywords?: string; goTo?: View; conversationId?: string; dialog?: string; action?: () => void };
   const commands: PaletteItem[] = [
     {key:'f-parallel',title:'Open task beside chat',description:'Terminal preview',goTo:'parallel'},
     {key:'f-review',title:'Show latest diff',description:'Workbench turn 11',goTo:'review'},
@@ -99,11 +99,26 @@
       {key:'s-search',title:'Search conversations',description:'Find turns in recent chats',dialog:'search'},
       {key:'s-usage',title:'Go to Usage',description:'How much of each subscription is used',goTo:'usage'}
     );
+    if ($wide) {
+      items.push({
+        key: 'a-focus',
+        title: $route.view === 'focus' ? 'Exit focus mode' : 'Focus on chat',
+        description: $route.view === 'focus' ? 'Show the context pane again' : 'Hide the context pane',
+        keywords: 'focus layout zen',
+        action: () => go($route.view === 'focus' ? 'board' : 'focus', $focus.project),
+      });
+    }
+    items.push(
+      {key:'a-theme-cycle',title:'Switch theme',description:`Currently ${themeLabel[$theme]}, next ${themeLabel[nextTheme($theme)]}`,keywords:'theme appearance color mode',action:() => toggleTheme()},
+      {key:'a-theme-dark',title:'Dark theme',description:$theme === 'dark' ? 'Currently active' : 'Switch appearance to dark',keywords:'theme dark night',action:() => theme.set('dark')},
+      {key:'a-theme-light',title:'Light theme',description:$theme === 'light' ? 'Currently active' : 'Switch appearance to light',keywords:'theme light day',action:() => theme.set('light')},
+      {key:'a-theme-system',title:'System theme',description:$theme === 'system' ? 'Currently active' : 'Match device appearance',keywords:'theme system auto',action:() => theme.set('system')}
+    );
     return items;
   });
   let available = $derived($live ? liveCommands : commands);
   let matches = $derived(query.trim()
-    ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 20)
+    ? available.filter(item => (item.title + ' ' + item.description + ' ' + (item.keywords ?? '')).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 20)
     : available.slice(0, 12));
   let paletteLoading = false;
   function loadPaletteTasks() {
@@ -134,6 +149,7 @@
     if (!item) return;
     query = '';
     choice = undefined;
+    if (item.action) { closeDialogsOnNavigation(); item.action(); return; }
     if (item.dialog) { openDialog(item.dialog); return; }
     if (item.goTo) { closeDialogsOnNavigation(); go(item.goTo, item.conversationId); }
   }
