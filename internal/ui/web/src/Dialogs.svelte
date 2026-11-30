@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import { focus, live, refreshRoom, rooms } from './api';
-  import { ageLabel, captureDraft, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
+  import { ageLabel, captureDraft, closeDialogsOnNavigation, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
   import type { Pool } from './types';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
@@ -82,7 +82,7 @@
   function activate(item: typeof commands[number] | undefined) {
     if (!item) return;
     if (item.dialog) { openDialog(item.dialog); return; }
-    if (item.goTo) { dismiss(); go(item.goTo); }
+    if (item.goTo) { closeDialogsOnNavigation(); go(item.goTo); }
   }
   function navigatePalette(e: KeyboardEvent) {
     if (e.isComposing) return;

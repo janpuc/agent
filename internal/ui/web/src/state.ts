@@ -54,13 +54,25 @@ export const previewReceipts = writable<Record<string, boolean>>({});
 export const captureDraft = writable({ title: '', brief: '' });
 export const messageActions = writable<{ message: Message; conversationId: string }>();
 let modalOpener: HTMLElement | undefined;
+let dialogHistoryEntry = false;
+let closingFromHistory = false;
+let navigatingFromDialog = false;
 
 export function openDialog(id: string) {
   const next = document.getElementById(id);
   if (!(next instanceof HTMLDialogElement) || next.open) return;
   const prior: HTMLDialogElement | null = document.querySelector('dialog[open]');
-  if (prior) prior.close();
-  else if (document.activeElement instanceof HTMLElement) modalOpener = document.activeElement;
+  if (prior) {
+    prior.close();
+  } else {
+    if (document.activeElement instanceof HTMLElement) modalOpener = document.activeElement;
+    if (!dialogHistoryEntry) {
+      try {
+        history.pushState({ ...(history.state ?? {}), cockpitDialog: id }, '', location.href);
+        dialogHistoryEntry = true;
+      } catch { /* History state is optional. */ }
+    }
+  }
   next.showModal();
   // Without a field to type in, the dialog itself takes focus, so opening it does not ring the
   // close button. Tab still reaches every control.
@@ -69,21 +81,38 @@ export function openDialog(id: string) {
 export function closeDialog({ currentTarget }: Event) {
   if (!(currentTarget instanceof HTMLDialogElement)) return;
   if (document.querySelector('dialog[open]')) return;
+  const shouldPop = dialogHistoryEntry && !closingFromHistory && !navigatingFromDialog;
+  dialogHistoryEntry = false;
+  closingFromHistory = false;
+  navigatingFromDialog = false;
+  if (shouldPop) {
+    try { history.back(); } catch { /* Ignore history errors. */ }
+  }
   if (modalOpener?.isConnected) modalOpener.focus({ preventScroll: true });
   modalOpener = undefined;
 }
-export function dismiss() {
+export function dismiss(event?: Event) {
+  if (event?.currentTarget instanceof HTMLAnchorElement) {
+    navigatingFromDialog = true;
+  }
   document.querySelector<HTMLDialogElement>('dialog[open]')?.close();
 }
-export function jumpToPhoneDraft(conversationId: string) {
+export function closeDialogsOnNavigation() {
+  const open = document.querySelectorAll<HTMLDialogElement>('dialog[open]');
+  if (!open.length) return;
+  closingFromHistory = true;
+  dialogHistoryEntry = false;
   modalOpener = undefined;
-  dismiss();
+  open.forEach(d => d.close());
+}
+export function jumpToPhoneDraft(conversationId: string) {
+  closeDialogsOnNavigation();
   focusPhoneDraft.set(conversationId);
   const current = get(route);
   if (current.view !== 'chat' || (current.conversationId ?? get(focus).task) !== conversationId) go('chat', conversationId);
 }
 export function openSource(source: Attention) {
-  dismiss();
+  closeDialogsOnNavigation();
   // The blocker dialog is a fixture preview. A live blocker opens its source turn like the rest.
   if (source.kind === 'blocker' && !get(live)) {
     openDialog('blocker');

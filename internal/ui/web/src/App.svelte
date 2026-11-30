@@ -3,7 +3,7 @@
   import { get } from 'svelte/store';
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import { go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, timeLabel, toggleTheme, updateReady, wide } from './state';
+  import { closeDialogsOnNavigation, go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, timeLabel, toggleTheme, updateReady, wide } from './state';
   import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -144,6 +144,7 @@
   ] as const;
 
   function onRoute() {
+    closeDialogsOnNavigation();
     const wanted = readRoute();
     const prev = get(route);
     route.set(wanted);
@@ -182,8 +183,14 @@
   onMount(() => {
     void connect();
     onRoute();
+    const onPopState = () => closeDialogsOnNavigation();
     window.addEventListener('hashchange', onRoute);
-    return () => { stopFeed?.(); window.removeEventListener('hashchange', onRoute); };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      stopFeed?.();
+      window.removeEventListener('hashchange', onRoute);
+      window.removeEventListener('popstate', onPopState);
+    };
   });
 
   function retrySource() { sourceAttempt++; }
