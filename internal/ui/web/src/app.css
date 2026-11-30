@@ -989,7 +989,13 @@ dialog textarea {
   flex: none;
 }
 .rail-dot.working { background: var(--working-dot); }
+.rail-dot.waiting,
+.rail-dot.closing { background: var(--waiting-dot); }
 .rail-dot.blocked { background: var(--blocked-dot); }
+.rail-dot.idle,
+.rail-dot.stopped,
+.rail-dot.closed,
+.rail-dot.unknown { background: transparent; }
 
 .rail .foot {
   margin-block-start: auto;
