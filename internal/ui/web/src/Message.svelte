@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { focus, projects } from './api';
   import Markdown from './Markdown.svelte';
-  import { countLabel, href, messageActions, openDialog, previewReceipts, timeLabel } from './state';
+  import { countLabel, href, messageActions, openDialog, previewReceipts, route, timeLabel } from './state';
   import type { Message } from './types';
 
   let { message, surface, conversationId, context, sender }: {
@@ -10,6 +10,7 @@
   } = $props();
   let senderLabel = $derived(sender || (conversationId.includes('__') ? conversationId.slice(conversationId.indexOf('__') + 2) : (context || conversationId)) || 'Agent');
   let anchor = $derived(surface + '-' + message.id);
+  let isJumpTarget = $derived(!!$route.messageId && $route.messageId === message.id);
   let receipt = $derived('decision-' + (message.decision?.messageId ?? message.id));
   let toolStats = $derived.by(() => {
     const evidence = message.evidence;
@@ -25,7 +26,7 @@
 
 {#if message.decision}
   {@const decision = message.decision}
-  <article class="message decision" id={anchor} tabindex="-1">
+  <article class="message decision" class:jump-target={isJumpTarget} id={anchor} tabindex="-1">
     <div class="spread">
       <span class="status wait">{surface === 'side' ? 'Decision' : decision.status}</span>
       <time class="meta" datetime={message.at}>{timeLabel(message.at)}</time>
@@ -49,7 +50,7 @@
     {/if}
   </article>
 {:else if message.role === 'user'}
-  <article class="message user" id={anchor} tabindex="-1">
+  <article class="message user" class:jump-target={isJumpTarget} id={anchor} tabindex="-1">
     <Markdown text={message.markdown} />
     {#if message.attachment && surface === 'phone'}
       <svg class="fixture-image" viewBox="0 0 210 52" role="img" aria-label="Synthetic attachment showing a terminal status strip">
@@ -65,17 +66,17 @@
     {#if message.at}<time class="meta user-time" datetime={message.at}>{timeLabel(message.at)}</time>{/if}
   </article>
 {:else if message.role === 'system' && message.heading}
-  <details class="message card system-turn" id={anchor} tabindex="-1">
+  <details class="message card system-turn" class:jump-target={isJumpTarget} id={anchor} tabindex="-1">
     <summary><span class="byline"><span>{message.heading}</span><time datetime={message.at}>{timeLabel(message.at)}</time></span></summary>
     <div class="system-body"><Markdown text={message.markdown}/></div>
   </details>
 {:else if message.role === 'system'}
-  <article class="message card" id={anchor} tabindex="-1">
+  <article class="message card" class:jump-target={isJumpTarget} id={anchor} tabindex="-1">
     <p class="byline">Session note <time datetime={message.at}>{timeLabel(message.at)}</time></p>
     <p class="muted body-xs">{message.markdown}</p>
   </article>
 {:else}
-  <article class="message" id={anchor} tabindex="-1">
+  <article class="message" class:jump-target={isJumpTarget} id={anchor} tabindex="-1">
     <p class="byline"><span>{senderLabel}</span><time datetime={message.at}>{timeLabel(message.at)}</time></p>
     {#if message.heading}<h2 class="turn-heading">{message.heading}</h2>{/if}
     <Markdown text={message.markdown}/>

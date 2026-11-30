@@ -222,7 +222,7 @@
 
 <svelte:window onkeydown={shortcuts} ononline={backOnline} onoffline={wentOffline}/>
 
-<header class="band">
+<header class="band" hidden={$live && !$wide && $route.view === 'chat'}>
   <a class="brand" href={$live ? href('needs') : href('home')}><Mark size={22}/>Rex</a>
   <!-- Phone, Mac and Terminal switch preview layouts of the fixtures only, never visible while loading or in live mode. -->
   <nav aria-label="Cockpit screens" hidden={$snapshot?.mode !== 'fixtures'}>

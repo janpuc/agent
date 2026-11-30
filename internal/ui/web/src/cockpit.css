@@ -43,7 +43,23 @@
 .rail .navitem .icon { vertical-align: text-bottom; }
 .tool-end > .icon, .tool-chevron > .icon { height: 100%; width: 100%; }
 .tool-card .tool-chevron:has(.icon) { display: inline-flex; width: 14px; min-width: 14px; height: 14px; }
-.message[id]:focus, #diff-title:focus { outline: 2px solid var(--line-focus); outline-offset: 2px; }
+#diff-title:focus { outline: 2px solid var(--line-focus); outline-offset: 2px; }
+.message[id]:focus { outline: none; }
+.message[id]:focus-visible:not(.jump-target) { outline: 2px solid var(--line-focus); outline-offset: 4px; border-radius: var(--r-sm); }
+.message.jump-target {
+  background: var(--waiting-soft);
+  border-radius: var(--r-md);
+  padding: 10px 14px;
+  margin-inline: -14px;
+  box-shadow: inset 3px 0 0 var(--waiting-dot);
+  outline: none;
+}
+.message.user.jump-target,
+.message.card.jump-target,
+.message.decision.jump-target {
+  margin-inline: 0;
+  box-shadow: 0 0 0 2px var(--waiting-dot);
+}
 .composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .closed-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
@@ -318,7 +334,7 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
   content: ''; display: block; flex: none; position: sticky; bottom: -12px; height: 28px; margin: auto -10px -12px;
   background: linear-gradient(transparent, var(--bg-canvas)); pointer-events: none;
 }
-.phone-top.chat-top { padding-block: 0 6px; gap: 2px; }
+.phone-top.chat-top { padding-block: env(safe-area-inset-top, 0px) 6px; gap: 2px; }
 .chat-title-row { gap: 8px; min-width: 0; }
 .chat-title-row h1 { font-size: 1.0625rem; line-height: 1.25; }
 .chat-title-row .status { flex: none; }
