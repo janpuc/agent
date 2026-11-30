@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { focus, live, refreshRoom, rooms, sentByRoom } from './api';
+  import { answeredByRoom, focus, isAttentionAnswered, live, refreshRoom, rooms, sentByRoom } from './api';
   import Composer from './Composer.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
   import OutgoingBubbles from './OutgoingBubbles.svelte';
@@ -134,8 +134,12 @@
   }
   $effect(() => { toNewest('main', shownView && !page && !route.view.startsWith('review'), projectId, mainScroller, (main?.items.at(-1)?.id ?? '') + '|' + outKey(projectId), main?.items ?? []); });
   $effect(() => { toNewest('aside', shownView && route.view === 'parallel', taskId, asideScroller, (aside?.items.at(-1)?.id ?? '') + '|' + outKey(taskId), asideItems); });
-  let mainHeaderStatus = $derived(main ? conversationHeaderStatus(projectId, main.page.status, snapshot.attention) : undefined);
-  let asideHeaderStatus = $derived(aside ? conversationHeaderStatus(taskId, aside.page.status, snapshot.attention) : undefined);
+  function isConvAnswered(convId: string): boolean {
+    const item = snapshot.attention.find(a => a.conversationId === convId && a.kind !== 'ready');
+    return !!item && isAttentionAnswered(convId, item.at, $answeredByRoom, $sentByRoom, $rooms);
+  }
+  let mainHeaderStatus = $derived(main ? conversationHeaderStatus(projectId, main.page.status, snapshot.attention, isConvAnswered(projectId)) : undefined);
+  let asideHeaderStatus = $derived(aside ? conversationHeaderStatus(taskId, aside.page.status, snapshot.attention, isConvAnswered(taskId)) : undefined);
 </script>
 
 {#snippet more(pane: 'main' | 'aside', roomId: string, scroller: HTMLDivElement | undefined)}
@@ -208,7 +212,7 @@
             {:else}<button type="button" class="btn sm" onclick={() => openDialog('mac-model')}>{main.page.model}</button>{/if}
           {/if}
           {#if compactWork}
-            <button type="button" class="btn quiet sm" onclick={() => openDialog('project-sheet')}>Project</button>
+            <button type="button" class="btn quiet sm" aria-controls="project-sheet" onclick={() => openDialog('project-sheet')}>Tasks &amp; notes</button>
           {:else if route.view !== 'focus'}<button type="button" class="btn quiet sm narrow-only" onclick={() => {
             document.getElementById('workspace-context')?.scrollIntoView({ block: 'start' });
           }}>Context</button>{/if}
@@ -251,7 +255,7 @@
               <span class={'status ' + asideHeaderStatus.cls}>{asideHeaderStatus.label}</span>
             </div>
           {/if}
-          <button type="button" class="btn quiet sm" onclick={() => openDialog('project-sheet')}>Project</button>
+          <button type="button" class="btn quiet sm" aria-controls="project-sheet" onclick={() => openDialog('project-sheet')}>Tasks &amp; notes</button>
         {:else}
           <div class="segmented" role="group" aria-label="Context view">
             {#each shownPanes as pane (pane.id)}

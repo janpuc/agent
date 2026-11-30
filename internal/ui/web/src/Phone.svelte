@@ -191,12 +191,14 @@
         {@const project = snapshot.projects.find(p => p.id === page.projectId)}
         {@const isTask = 'taskId' in page.identity}
         {@const taskId = 'taskId' in page.identity ? page.identity.taskId : ''}
-        {@const hdrStatus = conversationHeaderStatus(id, page.status, snapshot.attention)}
+        {@const decisionItem = snapshot.attention.find(a => a.conversationId === id && a.kind !== 'ready')}
+        {@const decisionAnswered = !!decisionItem && isAttentionAnswered(id, decisionItem.at, $answeredByRoom, $sentByRoom, $rooms)}
+        {@const hdrStatus = conversationHeaderStatus(id, page.status, snapshot.attention, decisionAnswered)}
         <header class="phone-top chat-top">
           <div class="spread">
             <a class="btn quiet sm bleed-l" href={$live ? $backLink.href : href('needs')}><Icon name="back"/>{$live ? $backLink.label : 'Needs you'}</a>
             <div class="row row-tight">
-              {#if $live}<button class="btn quiet sm" type="button" onclick={() => void openProjectInfo(page.projectId)}>Project</button>{/if}
+              {#if $live}<button class="btn quiet sm" type="button" aria-controls="project-sheet" onclick={() => void openProjectInfo(page.projectId)}>Tasks &amp; notes</button>{/if}
               <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
             </div>
           </div>

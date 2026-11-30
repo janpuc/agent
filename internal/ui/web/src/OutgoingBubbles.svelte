@@ -30,7 +30,7 @@
   function stateLabel(item: SentItem): string {
     switch (item.status) {
       case 'sending': return 'Sending';
-      case 'queued': return item.steer ? 'Queued to steer' : 'Queued for the agent';
+      case 'queued': return item.steer ? 'Sent as an interrupt, waiting for the agent' : 'Queued for the agent';
       case 'delivered': return 'Delivered';
       case 'uncertain': return 'Uncertain';
       case 'failed': return 'Failed';
@@ -54,9 +54,9 @@
 
 {#each remoteQueued as r (r.id)}
   <article class="message user outgoing" aria-label="Queued message">
-    <p class="prose">{r.steer ? 'Steer message queued from another session.' : 'Message queued from another session.'}</p>
+    <p class="prose">{r.steer ? 'Interrupt sent from another session.' : 'Message queued from another session.'}</p>
     <div class="outgoing-meta">
-      <span class="status wait">{r.steer ? 'Queued to steer' : 'Queued for the agent'}</span>
+      <span class="status wait">{r.steer ? 'Sent as an interrupt, waiting for the agent' : 'Queued for the agent'}</span>
       {#if r.at}<time class="meta" datetime={r.at}>{timeLabel(r.at)}</time>{/if}
     </div>
   </article>

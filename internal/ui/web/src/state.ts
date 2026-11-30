@@ -288,9 +288,10 @@ export function isReplyToRead(conversationId: string, attention: readonly Attent
   return mine.some(a => a.kind === 'ready') && !mine.some(a => a.kind !== 'ready');
 }
 
-export function conversationHeaderStatus(conversationId: string, pageStatus: Status, attention: readonly Attention[]): { cls: string; label: string } {
-  if (pageStatus === 'waiting' && isReplyToRead(conversationId, attention)) {
-    return { cls: 'pass', label: 'Reply to read' };
+export function conversationHeaderStatus(conversationId: string, pageStatus: Status, attention: readonly Attention[], answered = false): { cls: string; label: string } {
+  if (pageStatus === 'waiting') {
+    if (answered) return { cls: 'pass', label: 'Answer sent' };
+    if (isReplyToRead(conversationId, attention)) return { cls: 'pass', label: 'Reply to read' };
   }
   return { cls: statusClass[pageStatus], label: statusLabel[pageStatus] };
 }
