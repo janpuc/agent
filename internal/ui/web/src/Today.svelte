@@ -32,6 +32,9 @@
 {/snippet}
 
 {#snippet panels()}
+  {#if framed && !data.upcoming.length && !data.completed.length}
+    <p class="meta">Nothing scheduled.</p>
+  {:else}
   <div class="today-grid" class:today-framed={framed}>
     {#if !framed}<section class="today-panel" aria-labelledby="changes-title">
       <div class="spread"><h2 id="changes-title">Since you last looked</h2><span class="count">{countLabel(data.changes.length, 'change')}</span></div>
@@ -42,23 +45,28 @@
         {#if reviewed}<p class="receipt mt-2" role="status">Fixture baseline updated. Open decisions stay in Needs you.</p>{/if}
       </div>
     </section>{/if}
+    {#if !framed || data.upcoming.length}
     <section class="today-panel" aria-labelledby="upcoming-title">
       <h2 id="upcoming-title">Upcoming</h2>
-      {#each data.upcoming as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No upcoming items reported.</p>{/each}
+      {#each data.upcoming as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">Nothing scheduled.</p>{/each}
       <p class="meta rule">{$live ? 'Schedules' : 'Example schedule'} as of {timeLabel(snapshot.observedAt)}</p>
     </section>
+    {/if}
+    {#if !framed || data.completed.length}
     <section class="today-panel" aria-labelledby="completed-title">
       <div class="spread"><h2 id="completed-title">Completed runs</h2>
         {#if data.completed[0]?.label}<span class="status pass">{data.completed[0].label}</span>{/if}
       </div>
-      {#each data.completed as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No completed runs reported.</p>{/each}
+      {#each data.completed as item (item.id)}{@render timeline(item, false)}{:else}<p class="meta">No completed runs.</p>{/each}
     </section>
+    {/if}
     {#if !framed}<aside class="today-panel" aria-label="Observation coverage">
       <h2>Coverage</h2>
       <p class="muted body-sm">{data.coverage}</p>
       <p class="meta rule">No messages, reminders or schedules are created by this preview.</p>
     </aside>{/if}
   </div>
+  {/if}
 {/snippet}
 
 <!-- Live Today sits in the phone frame, which owns its title and bottom bar. The fixture page keeps
