@@ -272,10 +272,15 @@ func TestStatValidatedCachesInvalidateOnChange(t *testing.T) {
 	root := filepath.Join(home, "Development")
 	proj := filepath.Join(root, "alpha")
 	os.MkdirAll(filepath.Join(proj, "tasks/t1"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".agent/tasks/t1"), 0o755)
 	os.MkdirAll(filepath.Join(proj, "notes"), 0o755)
 	briefPath := filepath.Join(proj, "tasks/t1/BRIEF.md")
+	taskStatePath := filepath.Join(proj, "tasks/t1/STATE.md")
+	metaPath := filepath.Join(proj, ".agent/tasks/t1/meta.json")
 	notePath := filepath.Join(proj, "notes/STATE.md")
 	os.WriteFile(briefPath, []byte("---\nid: t1\nstatus: open\n---\n\nFirst brief title.\n"), 0o644)
+	os.WriteFile(taskStatePath, []byte("# State\n\n## Pending approvals\n\n- First question?\n"), 0o644)
+	os.WriteFile(metaPath, []byte(`{"id":"t1","status":"open"}`+"\n"), 0o644)
 	os.WriteFile(notePath, []byte("# State\n\nFirst state.\n"), 0o644)
 	h := Host{Home: home, Name: "aether", Root: root, Registry: &registry.Registry{
 		Hosts:    map[string]registry.Host{"aether": {Root: root}},
@@ -283,22 +288,48 @@ func TestStatValidatedCachesInvalidateOnChange(t *testing.T) {
 		Defaults: registry.Defaults{Host: "aether"},
 	}}
 	tasks, err := ListTasks(h, "alpha")
-	if err != nil || len(tasks) != 1 || tasks[0].Title != "First brief title." {
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "First brief title." || tasks[0].Status != "open" {
 		t.Fatalf("initial brief: %v %+v", err, tasks)
+	}
+	sum, ok := ReadTaskSummary(h, "alpha", "t1")
+	if !ok || sum.Title != "First brief title." || sum.Status != "open" {
+		t.Fatalf("initial summary: ok=%v %+v", ok, sum)
+	}
+	taskNote, err := ReadTaskNote(h, "alpha", "t1", "STATE.md")
+	if err != nil || !strings.Contains(taskNote.Content, "First question?") {
+		t.Fatalf("initial task note: %v %+v", err, taskNote)
 	}
 	notes, err := ListProjectNotes(h, "alpha")
 	if err != nil || len(notes) != 1 || !strings.Contains(notes[0].Content, "First state.") {
 		t.Fatalf("initial note: %v %+v", err, notes)
 	}
-	// Mutate both files (different size and mtime) and verify zero staleness.
+	// Mutate files (different size and mtime) and verify zero staleness across every cache.
 	os.WriteFile(briefPath, []byte("---\nid: t1\nstatus: open\n---\n\nUpdated brief title here.\n"), 0o644)
+	os.WriteFile(taskStatePath, []byte("# State\n\n## Pending approvals\n\n- Second approval question here?\n"), 0o644)
+	os.WriteFile(metaPath, []byte(`{"id":"t1","status":"closed"}`+"\n"), 0o644)
 	os.WriteFile(notePath, []byte("# State\n\nUpdated state content here.\n"), 0o644)
 	tasks, err = ListTasks(h, "alpha")
-	if err != nil || len(tasks) != 1 || tasks[0].Title != "Updated brief title here." {
-		t.Fatalf("updated brief served stale: %v %+v", err, tasks)
+	if err != nil || len(tasks) != 1 || tasks[0].Title != "Updated brief title here." || tasks[0].Status != "closed" {
+		t.Fatalf("updated brief/meta served stale: %v %+v", err, tasks)
+	}
+	sum, ok = ReadTaskSummary(h, "alpha", "t1")
+	if !ok || sum.Title != "Updated brief title here." || sum.Status != "closed" {
+		t.Fatalf("updated summary served stale: ok=%v %+v", ok, sum)
+	}
+	taskNote, err = ReadTaskNote(h, "alpha", "t1", "STATE.md")
+	if err != nil || !strings.Contains(taskNote.Content, "Second approval question here?") {
+		t.Fatalf("updated task note served stale: %v %+v", err, taskNote)
 	}
 	notes, err = ListProjectNotes(h, "alpha")
 	if err != nil || len(notes) != 1 || !strings.Contains(notes[0].Content, "Updated state content here.") {
 		t.Fatalf("updated note served stale: %v %+v", err, notes)
+	}
+	// Replacing a cached note with a symlink must still fail closed before consulting the cache.
+	secret := filepath.Join(home, "outside.md")
+	os.WriteFile(secret, []byte("secret"), 0o644)
+	os.Remove(taskStatePath)
+	os.Symlink(secret, taskStatePath)
+	if _, err := ReadTaskNote(h, "alpha", "t1", "STATE.md"); err == nil {
+		t.Fatalf("ReadTaskNote accepted a symlink replacing a cached file")
 	}
 }

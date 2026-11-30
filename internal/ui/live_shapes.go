@@ -397,7 +397,6 @@ const idleWhy = "idle task"
 func (h *liveHandler) liveAttention() []uiAttention {
 	items, _ := view.ListAttention(h.home)
 	list := make([]uiAttention, 0, len(items))
-	taskInfo := map[string]map[string]view.TaskSummary{}
 	for _, a := range items {
 		if !registry.ValidName(a.Project) || !h.knownProject(a.Project) || (a.Task != "" && !ws.ValidTicket(a.Task) && !ws.ValidSlug(a.Task)) {
 			continue
@@ -406,11 +405,11 @@ func (h *liveHandler) liveAttention() []uiAttention {
 		if at == "" {
 			continue
 		}
+		var taskInfo view.TaskSummary
+		hasTaskInfo := false
 		if a.Task != "" {
-			if taskInfo[a.Project] == nil {
-				taskInfo[a.Project] = h.taskMap(a.Project)
-			}
-			if info, ok := taskInfo[a.Project][a.Task]; ok && info.Status == "closed" {
+			taskInfo, hasTaskInfo = view.ReadTaskSummary(h.vh, a.Project, a.Task)
+			if hasTaskInfo && taskInfo.Status == "closed" {
 				continue
 			}
 		}
@@ -427,10 +426,8 @@ func (h *liveHandler) liveAttention() []uiAttention {
 				kind, label, title = "decision", "Decision needed", question
 			} else {
 				kind, label = "ready", "Reply to read"
-				if title == "" {
-					if info, ok := taskInfo[a.Project][a.Task]; ok {
-						title = retained(taskTitle(a.Task, info.Title), 120)
-					}
+				if title == "" && hasTaskInfo {
+					title = retained(taskTitle(a.Task, taskInfo.Title), 120)
 				}
 			}
 		}
@@ -445,16 +442,6 @@ func (h *liveHandler) liveAttention() []uiAttention {
 	}
 	sort.Slice(list, func(i, j int) bool { return list[i].At < list[j].At })
 	return list
-}
-
-// taskMap maps each task of a project to its TaskSummary.
-func (h *liveHandler) taskMap(project string) map[string]view.TaskSummary {
-	byID := map[string]view.TaskSummary{}
-	tasks, _ := view.ListTasks(h.vh, project)
-	for _, t := range tasks {
-		byID[t.ID] = t
-	}
-	return byID
 }
 
 // isNoApproval reports whether a Pending approvals line says nothing is waiting.

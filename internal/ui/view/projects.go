@@ -130,44 +130,85 @@ func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 		if !workspace.ValidTicket(id) && !workspace.ValidSlug(id) {
 			continue
 		}
-		summary := TaskSummary{ID: id}
-		briefPath := filepath.Join("tasks", id, "BRIEF.md")
-		if meta, err := readTaskBrief(anchor, briefPath); err == nil {
-			summary.Ticket = meta.Ticket
-			summary.Title = meta.Title
-			summary.Status = meta.Status
-		}
-		if meta, err := readTaskMetaFile(folder, id); err == nil {
-			if meta.Status != "" {
-				summary.Status = meta.Status
-			}
-			if meta.Ticket != nil && *meta.Ticket != "" && *meta.Ticket != "none" {
-				summary.Ticket = *meta.Ticket
-			} else if meta.Ticket == nil && summary.Ticket == "none" {
-				summary.Ticket = ""
-			}
-		}
-		if summary.Title == "" {
-			summary.Title = id
-		}
-		tasks = append(tasks, summary)
+		tasks = append(tasks, readTaskSummary(anchor, folder, id))
 	}
 	return tasks, nil
 }
 
-func readTaskMetaFile(folder, taskID string) (*workspace.Task, error) {
-	data, err := OpenRegularFile(filepath.Join(folder, ".agent", "tasks", taskID, "meta.json"), 8<<10)
+// ReadTaskSummary reads one task's summary without scanning every other task in the project.
+func ReadTaskSummary(h Host, projectName, taskID string) (TaskSummary, bool) {
+	if !registry.ValidName(projectName) {
+		return TaskSummary{}, false
+	}
+	if !workspace.ValidTicket(taskID) && !workspace.ValidSlug(taskID) {
+		return TaskSummary{}, false
+	}
+	folder := filepath.Join(h.Root, projectName)
+	anchor, err := NewAnchor(folder)
 	if err != nil {
-		return nil, err
+		return TaskSummary{}, false
+	}
+	dir, err := anchor.open(filepath.Join("tasks", taskID), true)
+	if err != nil {
+		return TaskSummary{}, false
+	}
+	dir.Close()
+	return readTaskSummary(anchor, folder, taskID), true
+}
+
+func readTaskSummary(anchor Anchor, folder, id string) TaskSummary {
+	summary := TaskSummary{ID: id}
+	briefPath := filepath.Join("tasks", id, "BRIEF.md")
+	if meta, err := readTaskBrief(anchor, briefPath); err == nil {
+		summary.Ticket = meta.Ticket
+		summary.Title = meta.Title
+		summary.Status = meta.Status
+	}
+	if meta, err := readTaskMetaFile(folder, id); err == nil {
+		if meta.Status != "" {
+			summary.Status = meta.Status
+		}
+		if meta.HasTicket && meta.Ticket != "" && meta.Ticket != "none" {
+			summary.Ticket = meta.Ticket
+		} else if !meta.HasTicket && summary.Ticket == "none" {
+			summary.Ticket = ""
+		}
+	}
+	if summary.Title == "" {
+		summary.Title = id
+	}
+	return summary
+}
+
+func readTaskMetaFile(folder, taskID string) (taskMetaLite, error) {
+	full := filepath.Join(folder, ".agent", "tasks", taskID, "meta.json")
+	file, info, err := openRegularFixed(full)
+	if err != nil {
+		return taskMetaLite{}, err
+	}
+	defer file.Close()
+	stamp := stampFromStat(info.Size(), info.ModTime())
+	if cached, ok := taskMetaCache.get(full, stamp); ok {
+		return cached, nil
+	}
+	data, err := readRegular(file, 8<<10)
+	if err != nil {
+		return taskMetaLite{}, err
 	}
 	var meta workspace.Task
 	if err := json.Unmarshal(data, &meta); err != nil {
-		return nil, err
+		return taskMetaLite{}, err
 	}
 	if meta.ID != taskID || (meta.Status != "open" && meta.Status != "closing" && meta.Status != "closed") {
-		return nil, fmt.Errorf("invalid task meta")
+		return taskMetaLite{}, fmt.Errorf("invalid task meta")
 	}
-	return &meta, nil
+	out := taskMetaLite{Status: meta.Status}
+	if meta.Ticket != nil {
+		out.HasTicket = true
+		out.Ticket = *meta.Ticket
+	}
+	taskMetaCache.set(full, stamp, out)
+	return out, nil
 }
 
 // taskBriefMeta is a minimal struct for the front matter of BRIEF.md.
@@ -447,9 +488,35 @@ func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord 
 	return records
 }
 
+// readFullNoteCached reads, caps at 128 KiB and redacts a markdown note under the anchor,
+// caching the redacted text by live (size, mtime) on the pinned O_NOFOLLOW handle.
+func readFullNoteCached(anchor Anchor, rel string) (string, error) {
+	const maxMarkdown = 128 << 10
+	file, info, err := anchor.openRegular(rel)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	if info.Size() > maxMarkdown {
+		return "", fmt.Errorf("file too large")
+	}
+	stamp := stampFromStat(info.Size(), info.ModTime())
+	cacheKey := anchor.root + "/" + rel + "#full"
+	if cached, ok := noteCache.get(cacheKey, stamp); ok {
+		return cached, nil
+	}
+	data, err := readRegular(file, maxMarkdown)
+	if err != nil {
+		return "", err
+	}
+	redacted := redactString(string(data))
+	noteCache.set(cacheKey, stamp, redacted)
+	return redacted, nil
+}
+
 // ReadNote reads one note file from a project folder. Only notes/PROJECT.md, notes/STATE.md
 // and topic pages directly under notes/knowledge/ are served, checked before anything is
-// opened. Content is redacted.
+// opened. Content is redacted and cached by live (size, mtime) on a pinned handle.
 func ReadNote(h Host, projectName, notePath string) (*NoteRecord, error) {
 	if !registry.ValidName(projectName) {
 		return nil, fmt.Errorf("invalid project name %q", projectName)
@@ -462,11 +529,10 @@ func ReadNote(h Host, projectName, notePath string) (*NoteRecord, error) {
 	if err != nil {
 		return nil, err
 	}
-	content, err := anchor.ReadMarkdown(notePath)
+	content, err := readFullNoteCached(anchor, notePath)
 	if err != nil {
 		return nil, err
 	}
-	content = redactString(content)
 	return &NoteRecord{
 		ID:      notePath,
 		Name:    filepath.Base(notePath),
@@ -492,11 +558,10 @@ func ReadTaskNote(h Host, projectName, taskID, notePath string) (*NoteRecord, er
 	if err != nil {
 		return nil, err
 	}
-	content, err := anchor.ReadMarkdown(rel)
+	content, err := readFullNoteCached(anchor, rel)
 	if err != nil {
 		return nil, err
 	}
-	content = redactString(content)
 	return &NoteRecord{
 		ID:      rel,
 		Name:    filepath.Base(notePath),

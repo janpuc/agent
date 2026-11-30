@@ -74,8 +74,15 @@ type cachedVisiblePage struct {
 	hasMore    bool
 }
 
+type taskMetaLite struct {
+	Status    string
+	Ticket    string
+	HasTicket bool
+}
+
 var (
 	briefCache       = newStatCache[string, taskBriefMeta](1024)
+	taskMetaCache    = newStatCache[string, taskMetaLite](1024)
 	noteCache        = newStatCache[string, string](512)
 	requestCache     = newStatCache[string, RequestRecord](1024)
 	sessionDirCache  = newStatCache[string, string](256)
