@@ -10,8 +10,9 @@
   import DecisionNote from './DecisionNote.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
   import OutgoingBubbles from './OutgoingBubbles.svelte';
-  import { focus, live, projects, refreshProject, rooms, refreshRoom, sentByRoom } from './api';
+  import { answeredByRoom, focus, isAttentionAnswered, live, projects, refreshProject, rooms, refreshRoom, sentByRoom } from './api';
   import type { ConversationSource } from './api';
+  import { needsCount } from './attention';
   import { focusPhoneDraft, go, href, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
   import type { Route } from './state';
   import type { Snapshot } from './types';
@@ -22,6 +23,7 @@
   let roomMessages = $derived(room?.items.filter(m => !m.surface) ?? []);
   // From 700 px live mode shows every screen beside the workspace rail, so this shell steps aside.
   let shown = $derived(!($live && $wide) && ['needs', 'projects', 'chat', ...($live ? ['today', 'usage'] : [])].includes(route.view));
+  let waitingCount = $derived(needsCount(snapshot.attention.filter(item => !(item.kind !== 'ready' && isAttentionAnswered(item.conversationId, item.at, $answeredByRoom, $sentByRoom, $rooms)))));
   const BOTTOM_THRESHOLD = 48;
   function isAtBottom(el: HTMLElement): boolean {
     return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD;
@@ -119,7 +121,7 @@
   <nav class="phone-nav" aria-label="Phone navigation">
     {#each [{id:'needs', title:'Needs you'}, {id:'today', title:'Today'}, {id:'projects', title:'Projects'}] as const as item (item.id)}
       <a class="navitem" href={href(item.id)} aria-current={active === item.id ? 'page' : undefined}>
-        <Icon name={item.id}/><span>{item.title}</span>
+        <span class="nav-icon-wrap"><Icon name={item.id}/>{#if item.id === 'needs' && waitingCount > 0}<span class="nav-badge count wait">{waitingCount}</span>{/if}</span><span>{item.title}</span>
       </a>
     {/each}
   </nav>

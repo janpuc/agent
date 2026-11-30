@@ -496,9 +496,17 @@ button.link:hover {
   font-weight: 500;
   border-radius: var(--r-sm);
 }
-.phone-nav .navitem:hover {
-  background: var(--bg-subtle);
-  color: var(--ink);
+@media (hover: hover) {
+  .phone-nav .navitem:hover {
+    background: var(--bg-subtle);
+    color: var(--ink);
+  }
+}
+@media (hover: none), (pointer: coarse) {
+  .phone-nav .navitem:not([aria-current]):hover {
+    background: transparent;
+    color: var(--ink-muted);
+  }
 }
 .phone-nav .navitem[aria-current] {
   color: var(--accent-text);
