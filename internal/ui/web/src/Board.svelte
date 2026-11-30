@@ -1,5 +1,6 @@
 <script lang="ts">
   import { live } from './api';
+  import Markdown from './Markdown.svelte';
   import { href, openDialog } from './state';
   import type { ProjectDetail } from './types';
   let { project }: { project: ProjectDetail } = $props();
@@ -35,5 +36,11 @@
 <div class="card surface">
   <h3>Requests and folds</h3>
   {#each project.requests as request (request.id)}<p class="meta spread"><span>{request.title}</span><span>{request.kind} / {request.status}</span></p>{:else}<p class="meta">No requests or folds.</p>{/each}
+</div>
+<div class="card surface">
+  <h3>Notes</h3>
+  {#each project.notes as note (note.id)}
+    <details><summary>{note.title}</summary><div class="note-preview body-sm"><Markdown text={note.markdown}/></div></details>
+  {:else}<p class="meta">No notes in this project.</p>{/each}
 </div>
 {#if !$live}<div><button class="btn sm" type="button" onclick={() => openDialog('capture')}>Quick capture to Scratch</button></div>{/if}
