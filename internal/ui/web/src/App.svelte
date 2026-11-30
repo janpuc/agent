@@ -77,13 +77,24 @@
   async function openConversation(view: View, id: string, messageId: string | undefined, active: () => boolean) {
     source = !messageId && get(rooms)[id] ? 'ready' : 'loading';
     try {
-      if (!get(rooms)[id]) await refreshRoom(id);
+      const projectId = id.split('__')[0];
+      const loads: Promise<unknown>[] = [];
+      if (!get(rooms)[id]) loads.push(refreshRoom(id));
+      if ($live && view !== 'chat' && projectId && !get(projects)[projectId]) loads.push(refreshProject(projectId));
+      if (loads.length) await Promise.all(loads);
       if (!active()) return;
       if (!messageId) { source = 'ready'; return; }
       await ensureAnchor(id, messageId);
       await tick();
       if (!active()) return;
-      const target = document.getElementById((view === 'chat' ? 'phone-' : view === 'parallel' ? 'side-' : 'work-') + messageId);
+      const domId = (view === 'chat' ? 'phone-' : view === 'parallel' ? 'side-' : 'work-') + messageId;
+      let target = document.getElementById(domId);
+      if (!target) {
+        // Focus updates in a sibling effect when jumping to another project on desktop.
+        await tick();
+        if (!active()) return;
+        target = document.getElementById(domId);
+      }
       source = target ? 'ready' : 'missing-turn';
       focusTurn(target);
     } catch {
@@ -92,16 +103,17 @@
   }
 
   $effect(() => {
-    const { view, conversationId = $focus.task, messageId } = $route;
+    const { view, conversationId, messageId } = $route;
     const retry = sourceAttempt;
     if (!ready) return;
     let active = true;
+    const targetProject = conversationId?.split('__')[0] ?? $focus.main;
     // The desktop layouts show the project conversation beside the pane, so it loads too.
-    if ($live && desktop.includes(view) && !get(rooms)[$focus.main]) void refreshRoom($focus.main).catch(() => {});
+    if ($live && desktop.includes(view) && targetProject && !get(rooms)[targetProject]) void refreshRoom(targetProject).catch(() => {});
     if (view === 'chat' || view === 'parallel') {
-      void openConversation(view, conversationId, messageId, () => active && retry === sourceAttempt);
+      void openConversation(view, conversationId ?? $focus.task, messageId, () => active && retry === sourceAttempt);
     } else if ($live && (view === 'board' || view === 'focus') && messageId) {
-      void openConversation(view, $focus.main, messageId, () => active && retry === sourceAttempt);
+      void openConversation(view, conversationId ?? $focus.main, messageId, () => active && retry === sourceAttempt);
     } else if (view === 'review' && messageId && workbench?.diffs[0]?.id === messageId) {
       void tick().then(() => { if (active) focusTurn(document.getElementById('diff-title')); });
     }

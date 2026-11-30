@@ -160,6 +160,24 @@ export function ageLabel(at: string, now: string) {
   const hours = Math.round(minutes / 60);
   return hours < 48 ? countLabel(hours, 'hour') + ' ago' : countLabel(Math.round(hours / 24), 'day') + ' ago';
 }
+// Search timestamps show clock time for today, and relative age plus absolute date for older days.
+export function searchTimeLabel(at: string, observedAt: string) {
+  if (!valid(at)) return 'unknown';
+  const d = new Date(at);
+  if (!valid(observedAt) || calendarDay.format(d) === calendarDay.format(new Date(observedAt))) {
+    return timeLabel(at);
+  }
+  return `${ageLabel(at, observedAt)}, ${longDay.format(d)}, ${timeLabel(at)}`;
+}
+export function highlightParts(text: string, term: string): { text: string; hit: boolean }[] {
+  const q = term.trim();
+  if (!q) return [{ text, hit: false }];
+  const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(`(${escaped})`, 'gi');
+  const parts = text.split(re).filter(Boolean);
+  const lower = q.toLowerCase();
+  return parts.map(part => ({ text: part, hit: part.toLowerCase() === lower }));
+}
 export const countLabel = (count: number, singular: string, plural = singular + 's') =>
   `${count.toLocaleString('en-GB')}\u00a0${count === 1 ? singular : plural}`;
 export function dayLabel(at: string) {

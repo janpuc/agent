@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
   import { focus, live, refreshRoom, rooms } from './api';
-  import { ageLabel, captureDraft, countLabel, dismiss, drafts, go, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
+  import { ageLabel, captureDraft, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
   import type { Pool } from './types';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
@@ -134,12 +134,13 @@
   <ul class="list">
     {#each found as {page,message} (page.id + message.id)}
       {@const text = plainText(message.decision?.title ?? message.markdown)}
+      {@const term = search.trim()}
       <li><a class="attention" href={href('chat',page.id,message.id)} onclick={dismiss}>
-        {#if message.heading}<span class="headline truncate">{message.heading}</span>{/if}
-        <span class="clamp-3 body-sm">{snippet(text, search.trim())}</span>
-        <span class="meta spread"><span>{page.title}</span><time datetime={message.at}>{timeLabel(message.at)}</time></span>
+        {#if message.heading}<span class="headline truncate">{#each highlightParts(message.heading, term) as part}{#if part.hit}<mark class="search-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}</span>{/if}
+        <span class="clamp-3 body-sm">{#each highlightParts(snippet(text, term), term) as part}{#if part.hit}<mark class="search-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}</span>
+        <span class="meta spread"><span>{page.title}</span><time datetime={message.at}>{searchTimeLabel(message.at, snapshot.observedAt)}</time></span>
       </a></li>
-    {:else}<li><p class="meta">{search.trim() ? (indexing ? 'Loading project chats' : 'No matching turns. Try a different term.') : $live ? 'Searches the latest 30 turns of every project chat and the task chats opened on this device.' : 'Searches the chats opened on this device.'}</p></li>{/each}
+    {:else}<li><p class="meta">{search.trim() ? (indexing ? 'Loading project chats' : 'No matching turns in the latest 30 turns of each project chat or opened task chats.') : $live ? 'Searches the latest 30 turns of each project chat and any task chat opened on this device. Older history and unopened task chats are not searched yet.' : 'Searches the chats opened on this device.'}</p></li>{/each}
   </ul>
 </Dialog>
 

@@ -173,8 +173,9 @@ dialog::after {
   content: ''; display: block; position: sticky; bottom: -20px; height: 44px; margin: 0 -20px -20px;
   background: linear-gradient(transparent, var(--bg-surface)); pointer-events: none;
 }
-/* Search results show a clamped plain text snippet. */
+/* Search results show a clamped plain text snippet with highlighted matches. */
 .clamp-3 { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; color: var(--ink-secondary); }
+mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-radius: 2px; padding: 0 2px; }
 /* A usage card lists its windows as rows. */
 .usage-card { display: grid; gap: 10px; }
 .usage-window { display: grid; gap: 4px; }
