@@ -77,26 +77,53 @@ type ChatReader struct {
 	Path string
 }
 
+// ReadGeneration returns a project's generation number string (default "1") validated by live
+// stat stamp on a pinned handle.
+func ReadGeneration(cwd string) string {
+	genPath := filepath.Join(cwd, ".agent", "generation")
+	file, info, err := openRegularFixed(genPath)
+	if err != nil {
+		return "1"
+	}
+	defer file.Close()
+	stamp := stampFromFileInfo(info)
+	if cached, ok := generationCache.get(genPath, stamp); ok {
+		return cached
+	}
+	data, err := readRegular(file, 256)
+	if err != nil {
+		return "1"
+	}
+	gen := strings.TrimSpace(string(data))
+	if gen == "" {
+		gen = "1"
+	}
+	generationCache.set(genPath, stamp, gen)
+	return gen
+}
+
 // NewChatReader returns a reader for the newest session file of a project or task.
-// Directory listings are cached by (dir size, dir mtime) so repeated polls avoid readdir.
+// Directory listings are validated against a pinned no-follow directory handle and cached by
+// live stat stamp so repeated polls avoid readdir without bypassing symlink containment.
 func NewChatReader(home, cwd, project, task string) (*ChatReader, error) {
 	dir := runner.SessionDir(home, cwd)
 	session := project + "-"
 	if task != "" {
 		session = project + "-task-" + task
 	} else {
-		genDir := filepath.Join(cwd, ".agent")
-		if data, err := OpenRegularFile(filepath.Join(genDir, "generation"), 256); err == nil {
-			session += strings.TrimSpace(string(data))
-		} else {
-			session += "1"
-		}
+		session += ReadGeneration(cwd)
 	}
+	sessDir, err := openPinnedDir(dir, true)
+	if err != nil {
+		return nil, fmt.Errorf("no session file for %s", session)
+	}
+	info, statErr := sessDir.stat()
+	sessDir.Close()
 	var dirStamp fileStamp
 	haveDirStat := false
 	cacheKey := dir + "\x00" + session
-	if info, err := os.Lstat(dir); err == nil && info.IsDir() {
-		dirStamp = stampFromStat(info.Size(), info.ModTime())
+	if statErr == nil && info.IsDir() {
+		dirStamp = stampFromFileInfo(info)
 		haveDirStat = true
 		if cached, ok := sessionDirCache.get(cacheKey, dirStamp); ok {
 			if cached == "" {
@@ -157,7 +184,7 @@ func hasToolCall(m Message) bool {
 // ReadVisiblePage returns up to limit visible chat turns ending at before (byte offset),
 // oldest first, while keeping preceding toolCall-only assistant entries so tool summaries stay
 // attached to their reply. This avoids empty pages when a session has many tool calls.
-// Results are cached by (path, before, limit) validated against live file (size, mtime).
+// Results are cached by (path, before, limit) validated against a pinned O_NOFOLLOW handle.
 func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64, int64, bool, error) {
 	if limit <= 0 {
 		limit = defaultLimit
@@ -165,17 +192,18 @@ func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64,
 	if limit > maxLimit {
 		limit = maxLimit
 	}
-	var fileStampVal fileStamp
-	haveStat := false
+	file, info, err := openRegularFixed(r.Path)
+	if err != nil {
+		return nil, 0, 0, false, err
+	}
+	defer file.Close()
+	fileSize := info.Size()
+	fileStampVal := stampFromFileInfo(info)
 	cacheKey := pageCacheKey{path: r.Path, before: before, limit: limit}
-	if info, err := os.Lstat(r.Path); err == nil && info.Mode().IsRegular() {
-		fileStampVal = stampFromStat(info.Size(), info.ModTime())
-		haveStat = true
-		if cached, ok := visiblePageCache.get(cacheKey, fileStampVal); ok {
-			out := make([]Message, len(cached.messages))
-			copy(out, cached.messages)
-			return out, cached.cursor, cached.nextOffset, cached.hasMore, nil
-		}
+	if cached, ok := visiblePageCache.get(cacheKey, fileStampVal); ok {
+		out := make([]Message, len(cached.messages))
+		copy(out, cached.messages)
+		return out, cached.cursor, cached.nextOffset, cached.hasMore, nil
 	}
 	messages := []Message{}
 	cursor := before
@@ -187,7 +215,7 @@ func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64,
 	collectingTools := false
 	batch := max(limit*4, pageSlack*2)
 	for visible < limit || collectingTools {
-		lines, readEnd, err := tailLines(r.Path, end, batch)
+		lines, readEnd, err := tailLinesFromFile(file, fileSize, end, batch)
 		if err != nil {
 			return nil, 0, 0, false, err
 		}
@@ -244,28 +272,26 @@ func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64,
 	}
 	hasMore := false
 	if cursor > 0 && visible >= limit {
-		hasMore, _ = olderVisibleMessage(r.Path, cursor)
+		hasMore, _ = olderVisibleMessageFromFile(file, fileSize, cursor)
 	}
 	for i, j := 0, len(messages)-1; i < j; i, j = i+1, j-1 {
 		messages[i], messages[j] = messages[j], messages[i]
 	}
-	if haveStat {
-		stored := make([]Message, len(messages))
-		copy(stored, messages)
-		visiblePageCache.set(cacheKey, fileStampVal, cachedVisiblePage{
-			messages:   stored,
-			cursor:     cursor,
-			nextOffset: nextOffset,
-			hasMore:    hasMore,
-		})
-	}
+	stored := make([]Message, len(messages))
+	copy(stored, messages)
+	visiblePageCache.set(cacheKey, fileStampVal, cachedVisiblePage{
+		messages:   stored,
+		cursor:     cursor,
+		nextOffset: nextOffset,
+		hasMore:    hasMore,
+	})
 	return messages, cursor, nextOffset, hasMore, nil
 }
 
-func olderVisibleMessage(path string, offset int64) (bool, error) {
+func olderVisibleMessageFromFile(file *os.File, fileSize, offset int64) (bool, error) {
 	end := offset
 	for end > 0 {
-		lines, _, err := tailLines(path, end, pageSlack*2)
+		lines, _, err := tailLinesFromFile(file, fileSize, end, pageSlack*2)
 		if err != nil {
 			return false, err
 		}
@@ -382,19 +408,20 @@ func buildVisibleParts(stored storedMessage, redact bool) []Part {
 }
 
 // LatestModel scans recent session lines (then the file head) for the most recent model_change
-// entry, cached by (path, size, mtime). Returns "" when none is found.
+// entry, validated against a pinned O_NOFOLLOW handle. Returns "" when none is found.
 func (r *ChatReader) LatestModel() string {
-	var fileStampVal fileStamp
-	haveStat := false
-	if info, err := os.Lstat(r.Path); err == nil && info.Mode().IsRegular() {
-		fileStampVal = stampFromStat(info.Size(), info.ModTime())
-		haveStat = true
-		if cached, ok := latestModelCache.get(r.Path, fileStampVal); ok {
-			return cached
-		}
+	file, info, err := openRegularFixed(r.Path)
+	if err != nil {
+		return ""
 	}
+	defer file.Close()
+	fileStampVal := stampFromFileInfo(info)
+	if cached, ok := latestModelCache.get(r.Path, fileStampVal); ok {
+		return cached
+	}
+	fileSize := info.Size()
 	model := ""
-	lines, _, err := tailLines(r.Path, 0, 200)
+	lines, _, err := tailLinesFromFile(file, fileSize, 0, 200)
 	if err == nil {
 		for i := len(lines) - 1; i >= 0; i-- {
 			if m := parseModelChange(lines[i].data); m != "" {
@@ -404,21 +431,15 @@ func (r *ChatReader) LatestModel() string {
 		}
 	}
 	if model == "" {
-		file, _, err := openRegularHandle(r.Path)
-		if err == nil {
-			defer file.Close()
-			head := make([]byte, 32<<10)
-			n, _ := file.Read(head)
-			for _, raw := range bytes.Split(head[:n], []byte{'\n'}) {
-				if m := parseModelChange(raw); m != "" {
-					model = m
-				}
+		head := make([]byte, 32<<10)
+		n, _ := file.ReadAt(head, 0)
+		for _, raw := range bytes.Split(head[:n], []byte{'\n'}) {
+			if m := parseModelChange(raw); m != "" {
+				model = m
 			}
 		}
 	}
-	if haveStat {
-		latestModelCache.set(r.Path, fileStampVal, model)
-	}
+	latestModelCache.set(r.Path, fileStampVal, model)
 	return model
 }
 
@@ -759,6 +780,13 @@ func tailLines(path string, end int64, max int) ([]line, int64, error) {
 		return nil, 0, err
 	}
 	defer file.Close()
+	return tailLinesFromFile(file, fileSize, end, max)
+}
+
+func tailLinesFromFile(file *os.File, fileSize, end int64, max int) ([]line, int64, error) {
+	if max <= 0 {
+		return nil, 0, nil
+	}
 	if end <= 0 || end > fileSize {
 		end = fileSize
 	}

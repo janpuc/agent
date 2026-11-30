@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/janpuc/agent/internal/registry"
+	"github.com/janpuc/agent/internal/runner"
 	"github.com/janpuc/agent/internal/ui/view"
 )
 
@@ -171,5 +172,62 @@ func TestTaskTitleAndLongFirstSentence(t *testing.T) {
 	long := "Make the Rex cockpit read and write, so Jan can chat with his agents from his phone, and fix what is wrong with it. Then more."
 	if got := clipTitle(long, 100); got != "Make the Rex cockpit read and write, so Jan can chat with his agents from his phone, and fix what is wrong with it." {
 		t.Errorf("clipTitle long first sentence = %q", got)
+	}
+}
+
+func TestLiveOneTaskMatchesLiveTasks(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "Development")
+	proj := filepath.Join(root, "alpha")
+	attDir := filepath.Join(home, ".local/state/agents/attention")
+	os.MkdirAll(attDir, 0o755)
+
+	writeTask := func(id, status, briefTitle, stateBody string, attention bool, closeReady bool) {
+		tdir := filepath.Join(proj, "tasks", id)
+		mdir := filepath.Join(proj, ".agent/tasks", id)
+		os.MkdirAll(tdir, 0o755)
+		os.MkdirAll(mdir, 0o755)
+		os.WriteFile(filepath.Join(tdir, "BRIEF.md"), []byte("---\nid: "+id+"\nstatus: "+status+"\n---\n\n"+briefTitle+"\n"), 0o644)
+		os.WriteFile(filepath.Join(tdir, "STATE.md"), []byte(stateBody), 0o644)
+		os.WriteFile(filepath.Join(mdir, "meta.json"), []byte(`{"id":"`+id+`","status":"`+status+`"}`+"\n"), 0o644)
+		if attention {
+			os.WriteFile(filepath.Join(attDir, "alpha--"+id+".json"),
+				[]byte(`{"project":"alpha","task":"`+id+`","since":"2026-11-30T08:00:00Z","why":"idle task"}`+"\n"), 0o644)
+		}
+		if closeReady {
+			sdir := runner.SessionDir(home, tdir)
+			os.MkdirAll(sdir, 0o755)
+			os.WriteFile(filepath.Join(sdir, "2026-11-30T08-00-00-000Z_alpha-task-"+id+".jsonl"),
+				[]byte(`{"type":"message","id":"a1","timestamp":"2026-11-30T08:00:05Z","message":{"role":"assistant","content":[{"type":"text","text":"All done.\n\nTASK_CLOSE_READY"}]}}`+"\n"), 0o644)
+		}
+	}
+
+	writeTask("t-idle", "open", "Goal: idle open task.", "# State\n\n## Pending approvals\n\n- none\n", false, false)
+	writeTask("t-decision", "open", "Goal: decision task.", "# State\n\n## Pending approvals\n\n- Approve deploy?\n", true, true)
+	writeTask("t-ready", "open", "Goal: ready to read.", "# State\n\n## Pending approvals\n\n- none\n", true, false)
+	writeTask("t-closeready", "open", "Goal: ready to close.", "# State\n\n## Pending approvals\n\n- none\n", true, true)
+	writeTask("t-closing", "closing", "Goal: closing task.", "# State\n\n## Pending approvals\n\n- none\n", false, false)
+	writeTask("t-closed", "closed", "Goal: closed task.", "# State\n\n## Pending approvals\n\n- Approve?\n", true, false)
+
+	reg := &registry.Registry{
+		Hosts:    map[string]registry.Host{"aether": {Root: root}},
+		Projects: map[string]registry.Project{"alpha": {Host: "aether"}},
+		Defaults: registry.Defaults{Host: "aether"},
+	}
+	h := &liveHandler{home: home, vh: view.Host{Registry: reg, Home: home, Name: "aether", Root: root}}
+	all, _ := h.liveTasks("alpha")
+	byID := map[string]uiTask{}
+	for _, tk := range all {
+		byID[tk.ID] = tk
+	}
+	for _, id := range []string{"t-idle", "t-decision", "t-ready", "t-closeready", "t-closing", "t-closed"} {
+		title, status, ok := h.liveOneTask("alpha", id)
+		want := byID[id]
+		if !ok || title != want.Title || status != want.Status {
+			t.Errorf("liveOneTask(%q) = (%q, %q, %v), want (%q, %q, true)", id, title, status, ok, want.Title, want.Status)
+		}
+	}
+	if _, _, ok := h.liveOneTask("alpha", "no-such-task"); ok {
+		t.Errorf("liveOneTask accepted nonexistent task")
 	}
 }

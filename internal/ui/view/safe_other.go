@@ -11,3 +11,7 @@ import (
 func openPinned(string, string, bool, bool) (*os.File, error) {
 	return nil, errors.New("live reads need Linux")
 }
+
+func openPinnedAt(*os.File, string, string, bool, bool) (*os.File, error) {
+	return nil, errors.New("live reads need Linux")
+}

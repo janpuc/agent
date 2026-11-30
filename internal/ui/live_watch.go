@@ -54,6 +54,7 @@ func (h *liveHandler) currentWatch() liveWatch {
 func (h *liveHandler) watch() liveWatch {
 	w := liveWatch{chats: map[string]string{}}
 	sum := sha256.New()
+	now := h.now()
 	// Always read attention live so Needs you never serves a stale state.
 	attention := h.liveAttention()
 	waiting := map[string]int{}
@@ -61,12 +62,12 @@ func (h *liveHandler) watch() liveWatch {
 		waiting[a.ProjectID]++
 	}
 	rawProjects, _ := view.ListProjects(h.vh)
-	upcoming, completed := h.liveToday(h.now(), "")
+	upcoming, completed := h.liveToday(now, "")
 	if data, err := json.Marshal([]any{attention, upcoming, completed}); err == nil {
 		sum.Write(data)
 	}
 	// Single pass over projects: read tasks at most once per project with tasks, and watch
-	// every project and open task session + live mailbox fingerprint.
+	// every project and open task session + live mailbox fingerprint without double-statting.
 	for _, p := range rawProjects {
 		open := 0
 		if p.HasTask {
@@ -74,11 +75,12 @@ func (h *liveHandler) watch() liveWatch {
 			for _, t := range tasks {
 				if t.Status != "closed" {
 					open++
-					h.watchChat(w.chats, p.ID, t.ID)
+					h.watchChat(w.chats, p.ID, t.ID, now)
 				}
 				fmt.Fprintf(sum, "\n%s/%s/%s/%s", p.ID, t.ID, t.Status, t.Title)
 			}
 		}
+		active := h.watchChat(w.chats, p.ID, "", now)
 		running := p.Status == "working"
 		status := "idle"
 		switch {
@@ -86,11 +88,10 @@ func (h *liveHandler) watch() liveWatch {
 			status = "stopped"
 		case waiting[p.ID] > 0:
 			status = "waiting"
-		case running && h.sessionActive(p.ID):
+		case running && active:
 			status = "working"
 		}
 		fmt.Fprintf(sum, "\np:%s/%s/%d/%d/%v", p.ID, status, waiting[p.ID], open, running)
-		h.watchChat(w.chats, p.ID, "")
 	}
 	w.resources = hex.EncodeToString(sum.Sum(nil))
 	return w
@@ -98,20 +99,23 @@ func (h *liveHandler) watch() liveWatch {
 
 // watchChat records the session file's size and time plus the mailbox receipt fingerprint
 // under the conversation id, so queued-to-delivered transitions emit chat.appended too.
-func (h *liveHandler) watchChat(chats map[string]string, project, task string) {
+// Returns whether the session file was modified within recentActivity of now.
+func (h *liveHandler) watchChat(chats map[string]string, project, task string, now time.Time) bool {
 	cwd := filepath.Join(h.vh.Root, project)
 	if task != "" {
 		cwd = filepath.Join(cwd, "tasks", task)
 	}
 	sessionSig := ""
+	active := false
 	if reader, err := view.NewChatReader(h.vh.Home, cwd, project, task); err == nil {
 		if info, err := os.Lstat(reader.Path); err == nil && info.Mode().IsRegular() {
 			sessionSig = fmt.Sprintf("%d.%d", info.Size(), info.ModTime().UnixNano())
+			active = now.Sub(info.ModTime()) < recentActivity
 		}
 	}
 	mailSig := view.MailboxFingerprint(h.vh.Root, project, task)
 	if sessionSig == "" && mailSig == "" {
-		return
+		return active
 	}
 	sig := sessionSig
 	if mailSig != "" {
@@ -119,6 +123,7 @@ func (h *liveHandler) watchChat(chats map[string]string, project, task string) {
 		sig += "." + hex.EncodeToString(sum[:6])
 	}
 	chats[conversationID(project, task)] = sig
+	return active
 }
 
 // watchFrames lists the event frames from one poll to the next: chat.appended for each

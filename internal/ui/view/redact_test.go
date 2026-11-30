@@ -449,3 +449,83 @@ func TestReadTaskBriefRedactsTitle(t *testing.T) {
 		t.Fatalf("title %q status %q", meta.Title, meta.Status)
 	}
 }
+
+func redactStringReference(s string) string {
+	if s == "" {
+		return s
+	}
+	s = pemBlock.ReplaceAllString(s, "[REDACTED: private key]")
+	s = openAIKey.ReplaceAllString(s, "[REDACTED: credential]")
+	s = githubClassic.ReplaceAllString(s, "[REDACTED: credential]")
+	s = githubFG.ReplaceAllString(s, "[REDACTED: credential]")
+	s = awsKey.ReplaceAllString(s, "[REDACTED: credential]")
+	s = slackToken.ReplaceAllString(s, "[REDACTED: credential]")
+	s = jwtShape.ReplaceAllString(s, "[REDACTED: jwt]")
+	s = secretRef.ReplaceAllString(s, "[REDACTED: secret ref]")
+	s = authHeader.ReplaceAllString(s, "[REDACTED: auth header]")
+	s = envExport.ReplaceAllString(s, "[REDACTED: env export]")
+	s = envLine.ReplaceAllString(s, "[REDACTED: env]")
+	s = jsonValue.ReplaceAllString(s, `"$1": "[REDACTED: credential]"`)
+	s = keyValue.ReplaceAllString(s, "$1=[REDACTED: credential]")
+	return s
+}
+
+func TestRedactFastPathMatchesReference(t *testing.T) {
+	cases := []string{
+		"",
+		"plain prose in Kraków with unauthorised pass rate = 100 and key: ok",
+		"Authorization: Bearer abc123",
+		"Proxy-Authorization\n: Basic dXNlcjpwYXNz",
+		"foo-x-auth: secretvalue",
+		"X-Custom-Key-Id: 12345",
+		"set-cookie: sid=abc",
+		"api_key: value",
+		"API-KEY : value",
+		"my_api_key = 'secret123'",
+		"password=\"abc\ndef\"",
+		"{\"apiKey\" : \"secret\"}",
+		"{\"user_passwd\": \"xyz\"}",
+		"export\nSECRET_VAL=abc",
+		"set FOO=bar",
+		"PI_TEST_KEY=abc",
+		"api_\u212aey=secret",
+		"pa\u017f\u017fword=secret",
+		"x-\u212aey: secret",
+		"op://Vault/Item/Field",
+		"sk-abcdefghijklmnopqrstuvwxyz123456",
+	}
+	for _, tc := range cases {
+		got := redactString(tc)
+		want := redactStringReference(tc)
+		if got != want {
+			t.Errorf("redactString(%q) = %q, want %q", tc, got, want)
+		}
+	}
+}
+
+func FuzzRedactEquivalence(f *testing.F) {
+	seeds := []string{
+		"Authorization: Bearer token",
+		"foo-x-auth: val",
+		"api_key=abc123",
+		"{\"token\":\"abc\"}",
+		"export FOO=bar",
+		"set BAR=1",
+		"OPENAI_API_KEY=123",
+		"unauthorised pass = 1, key: verified, Kraków",
+		"api_\u212aey=1",
+		"pa\u017f\u017fword=1",
+		"X-Auth\n: v",
+		"op://v/i/f",
+	}
+	for _, s := range seeds {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, input string) {
+		got := redactString(input)
+		want := redactStringReference(input)
+		if got != want {
+			t.Fatalf("mismatch for %q:\ngot:  %q\nwant: %q", input, got, want)
+		}
+	})
+}

@@ -48,11 +48,12 @@ const maxSchedule = 16 << 10
 // schedule is kept only when its name matches its file and its name, project and cadence are
 // valid, before any timeline is computed from it.
 func LoadSchedules(home string) []schedule.Schedule {
-	anchor, err := NewAnchor(schedule.Dir(home))
+	schedDir, err := openPinnedDir(schedule.Dir(home), true)
 	if err != nil {
 		return nil
 	}
-	entries, err := anchor.ReadDir("")
+	defer schedDir.Close()
+	entries, err := schedDir.readDir(false)
 	if err != nil {
 		return nil
 	}
@@ -62,7 +63,12 @@ func LoadSchedules(home string) []schedule.Schedule {
 		if !ok || !registry.ValidName(name) {
 			continue
 		}
-		data, err := anchor.ReadFile(entry.Name(), maxSchedule)
+		file, _, err := schedDir.openRegular(entry.Name(), false)
+		if err != nil {
+			continue
+		}
+		data, err := readRegular(file, maxSchedule)
+		file.Close()
 		if err != nil {
 			continue
 		}

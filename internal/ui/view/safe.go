@@ -92,6 +92,80 @@ func openRegularFixed(path string) (*os.File, fs.FileInfo, error) {
 	return file, info, nil
 }
 
+// pinnedDir holds an open directory handle pinned from / with O_NOFOLLOW so loops over many
+// files in the same directory open each child with one openat(O_NOFOLLOW) instead of re-walking /.
+type pinnedDir struct {
+	file *os.File
+	path string
+}
+
+func openPinnedDir(absPath string, allowHidden bool) (*pinnedDir, error) {
+	if !filepath.IsAbs(absPath) || filepath.Clean(absPath) != absPath {
+		return nil, errors.New("path must be clean and absolute")
+	}
+	dir, err := openPinned("/", strings.TrimPrefix(absPath, "/"), true, allowHidden)
+	if err != nil {
+		return nil, err
+	}
+	return &pinnedDir{file: dir, path: absPath}, nil
+}
+
+func (d *pinnedDir) Close() error {
+	if d == nil || d.file == nil {
+		return nil
+	}
+	return d.file.Close()
+}
+
+func (d *pinnedDir) openDir(relative string, allowHidden bool) (*pinnedDir, error) {
+	sub, err := openPinnedAt(d.file, d.path, relative, true, allowHidden)
+	if err != nil {
+		return nil, err
+	}
+	return &pinnedDir{file: sub, path: filepath.Join(d.path, relative)}, nil
+}
+
+func (d *pinnedDir) openRegular(relative string, allowHidden bool) (*os.File, fs.FileInfo, error) {
+	if relative == "" {
+		return nil, nil, errors.New("empty path")
+	}
+	file, err := openPinnedAt(d.file, d.path, relative, false, allowHidden)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() {
+		file.Close()
+		if err != nil {
+			return nil, nil, err
+		}
+		return nil, nil, errors.New("not a regular file")
+	}
+	return file, info, nil
+}
+
+func (d *pinnedDir) readDir(allowHidden bool) ([]fs.DirEntry, error) {
+	entries, err := d.file.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	if allowHidden {
+		return entries, nil
+	}
+	kept := make([]fs.DirEntry, 0, len(entries))
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	return kept, nil
+}
+
+func (d *pinnedDir) stat() (fs.FileInfo, error) {
+	return d.file.Stat()
+}
+
 // ReadFile reads a regular text file under the anchor, capped at maxBytes. It refuses
 // symlinks, hidden components, escapes, directories and non-regular files.
 func (a Anchor) ReadFile(relative string, maxBytes int64) ([]byte, error) {

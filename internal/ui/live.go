@@ -510,12 +510,9 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if task != "" {
 		page["identity"] = map[string]any{"taskId": task}
-		tasks, _ := h.liveTasks(projectName)
 		page["title"] = task
-		for _, t := range tasks {
-			if t.ID == task {
-				page["title"], page["status"] = t.Title, t.Status
-			}
+		if title, status, ok := h.liveOneTask(projectName, task); ok {
+			page["title"], page["status"] = title, status
 		}
 	} else {
 		p := h.liveOneProject(projectName, h.liveAttention(), 0)

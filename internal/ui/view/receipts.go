@@ -67,52 +67,79 @@ func DeliveryStatus(root, project, task, actionID string) string {
 }
 
 // ListDeliveryReceipts reads recent delivery markers and queued message metadata for one
-// conversation. Every read uses no-follow pinned opens and bounded sizes.
+// conversation. Every read uses no-follow pinned opens, bounded sizes and live stat validation.
 func ListDeliveryReceipts(root, project, task string) []DeliveryReceipt {
 	base, ok := mailboxDir(root, project, task)
 	if !ok {
 		return nil
 	}
+	baseDir, err := openPinnedDir(base, true)
+	if err != nil {
+		return nil
+	}
+	defer baseDir.Close()
 	byID := map[string]DeliveryReceipt{}
 
 	// 1. Read final delivery receipts written by the extension after Pi accepted the message.
-	receiptsDir := filepath.Join(base, "receipts")
-	if entries, err := ReadDirFixed(receiptsDir); err == nil {
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
-				continue
+	if receiptsDir, err := baseDir.openDir("receipts", false); err == nil {
+		entries, readErr := receiptsDir.readDir(false)
+		if readErr == nil {
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+					continue
+				}
+				id := strings.TrimSuffix(e.Name(), ".json")
+				if !ulidPattern.MatchString(id) {
+					continue
+				}
+				file, info, err := receiptsDir.openRegular(e.Name(), false)
+				if err != nil {
+					continue
+				}
+				cacheKey := receiptsDir.path + "/" + e.Name()
+				stamp := stampFromFileInfo(info)
+				if cached, ok := receiptFileCache.get(cacheKey, stamp); ok {
+					file.Close()
+					if cached.ID == id {
+						byID[id] = cached
+					}
+					continue
+				}
+				data, err := readRegular(file, 4096)
+				file.Close()
+				if err != nil {
+					continue
+				}
+				var raw struct {
+					ActionID string `json:"actionId"`
+					Status   string `json:"status"`
+					At       string `json:"at"`
+				}
+				if json.Unmarshal(data, &raw) != nil || raw.ActionID != id {
+					continue
+				}
+				if raw.Status != "delivered" && raw.Status != "failed" {
+					continue
+				}
+				at := ""
+				if parsed, err := time.Parse(time.RFC3339, raw.At); err == nil {
+					at = parsed.UTC().Format(time.RFC3339)
+				}
+				rec := DeliveryReceipt{ID: id, Status: raw.Status, At: at}
+				receiptFileCache.set(cacheKey, stamp, rec)
+				byID[id] = rec
 			}
-			id := strings.TrimSuffix(e.Name(), ".json")
-			if !ulidPattern.MatchString(id) {
-				continue
-			}
-			data, err := OpenRegularFile(filepath.Join(receiptsDir, e.Name()), 4096)
-			if err != nil {
-				continue
-			}
-			var raw struct {
-				ActionID string `json:"actionId"`
-				Status   string `json:"status"`
-				At       string `json:"at"`
-			}
-			if json.Unmarshal(data, &raw) != nil || raw.ActionID != id {
-				continue
-			}
-			if raw.Status != "delivered" && raw.Status != "failed" {
-				continue
-			}
-			at := ""
-			if parsed, err := time.Parse(time.RFC3339, raw.At); err == nil {
-				at = parsed.UTC().Format(time.RFC3339)
-			}
-			byID[id] = DeliveryReceipt{ID: id, Status: raw.Status, At: at}
 		}
+		receiptsDir.Close()
 	}
 
 	// 2. Read queued sidecar metadata from normal and steer mailboxes (and delivered/ if no
 	// receipt marker exists yet). Never reports delivered without a receipt marker.
-	scan := func(dir string, steer bool) {
-		entries, err := ReadDirFixed(dir)
+	scan := func(dir *pinnedDir, steer bool) {
+		if dir == nil {
+			return
+		}
+		entries, err := dir.readDir(false)
 		if err != nil {
 			return
 		}
@@ -120,35 +147,58 @@ func ListDeliveryReceipts(root, project, task string) []DeliveryReceipt {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".meta.json") {
 				continue
 			}
-			data, err := OpenRegularFile(filepath.Join(dir, e.Name()), 4096)
+			file, info, err := dir.openRegular(e.Name(), false)
 			if err != nil {
 				continue
 			}
-			var meta struct {
-				ActionID string `json:"actionId"`
-				Via      string `json:"via"`
+			cacheKey := dir.path + "/" + e.Name()
+			stamp := stampFromFileInfo(info)
+			actionID, ok := mailboxMetaCache.get(cacheKey, stamp)
+			if ok {
+				file.Close()
+			} else {
+				data, err := readRegular(file, 4096)
+				file.Close()
+				if err != nil {
+					continue
+				}
+				var meta struct {
+					ActionID string `json:"actionId"`
+					Via      string `json:"via"`
+				}
+				if json.Unmarshal(data, &meta) != nil || !ulidPattern.MatchString(meta.ActionID) {
+					continue
+				}
+				actionID = meta.ActionID
+				mailboxMetaCache.set(cacheKey, stamp, actionID)
 			}
-			if json.Unmarshal(data, &meta) != nil || !ulidPattern.MatchString(meta.ActionID) {
+			if !ulidPattern.MatchString(actionID) {
 				continue
 			}
-			if existing, ok := byID[meta.ActionID]; ok {
+			if existing, ok := byID[actionID]; ok {
 				if steer {
 					existing.Steer = true
-					byID[meta.ActionID] = existing
+					byID[actionID] = existing
 				}
 				continue
 			}
-			at := ""
-			if info, err := e.Info(); err == nil {
-				at = info.ModTime().UTC().Format(time.RFC3339)
-			}
-			byID[meta.ActionID] = DeliveryReceipt{ID: meta.ActionID, Status: "queued", At: at, Steer: steer}
+			at := info.ModTime().UTC().Format(time.RFC3339)
+			byID[actionID] = DeliveryReceipt{ID: actionID, Status: "queued", At: at, Steer: steer}
 		}
 	}
-	scan(base, false)
-	scan(filepath.Join(base, "steer"), true)
-	scan(filepath.Join(base, "delivered"), false)
-	scan(filepath.Join(base, "steer", "delivered"), true)
+	scan(baseDir, false)
+	if steerDir, err := baseDir.openDir("steer", false); err == nil {
+		scan(steerDir, true)
+		if steerDelivered, err := steerDir.openDir("delivered", false); err == nil {
+			scan(steerDelivered, true)
+			steerDelivered.Close()
+		}
+		steerDir.Close()
+	}
+	if deliveredDir, err := baseDir.openDir("delivered", false); err == nil {
+		scan(deliveredDir, false)
+		deliveredDir.Close()
+	}
 
 	if len(byID) == 0 {
 		return nil
@@ -176,15 +226,16 @@ func MailboxFingerprint(root, project, task string) string {
 	if !ok {
 		return ""
 	}
+	baseDir, err := openPinnedDir(base, true)
+	if err != nil {
+		return ""
+	}
+	defer baseDir.Close()
 	var b strings.Builder
-	for _, sub := range []string{"", "steer", "receipts"} {
-		dir := base
-		if sub != "" {
-			dir = filepath.Join(base, sub)
-		}
-		entries, err := ReadDirFixed(dir)
+	writeDir := func(sub string, dir *pinnedDir) {
+		entries, err := dir.readDir(false)
 		if err != nil {
-			continue
+			return
 		}
 		names := make([]string, 0, len(entries))
 		for _, e := range entries {
@@ -197,6 +248,13 @@ func MailboxFingerprint(root, project, task string) string {
 		}
 		sort.Strings(names)
 		fmt.Fprintf(&b, "%s:%d:%s;", sub, len(names), strings.Join(names, ","))
+	}
+	writeDir("", baseDir)
+	for _, sub := range []string{"steer", "receipts"} {
+		if subDir, err := baseDir.openDir(sub, false); err == nil {
+			writeDir(sub, subDir)
+			subDir.Close()
+		}
 	}
 	return b.String()
 }

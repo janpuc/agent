@@ -71,6 +71,10 @@ type Host struct {
 // rather than mere file existence.
 func ListProjects(h Host) ([]ProjectSummary, error) {
 	projects := make([]ProjectSummary, 0, len(h.Registry.Projects))
+	rootDir, _ := openPinnedDir(h.Root, true)
+	if rootDir != nil {
+		defer rootDir.Close()
+	}
 	for name := range h.Registry.Projects {
 		if h.Registry.ProjectHost(name) != h.Name {
 			continue
@@ -91,12 +95,16 @@ func ListProjects(h Host) ([]ProjectSummary, error) {
 		if workspace.Running(folder) {
 			summary.Status = "working"
 		}
-		if anchor, err := NewAnchor(folder); err == nil {
-			if entries, err := anchor.ReadDir("tasks"); err == nil {
-				for _, entry := range entries {
-					if entry.IsDir() && (workspace.ValidTicket(entry.Name()) || workspace.ValidSlug(entry.Name())) {
-						summary.HasTask = true
-						break
+		if rootDir != nil {
+			if tasksDir, err := rootDir.openDir(name+"/tasks", false); err == nil {
+				entries, readErr := tasksDir.readDir(false)
+				tasksDir.Close()
+				if readErr == nil {
+					for _, entry := range entries {
+						if entry.IsDir() && (workspace.ValidTicket(entry.Name()) || workspace.ValidSlug(entry.Name())) {
+							summary.HasTask = true
+							break
+						}
 					}
 				}
 			}
@@ -113,13 +121,23 @@ func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 		return nil, fmt.Errorf("invalid project name %q", projectName)
 	}
 	folder := filepath.Join(h.Root, projectName)
-	anchor, err := NewAnchor(folder)
+	projDir, err := openPinnedDir(folder, true)
 	if err != nil {
 		return nil, err
 	}
-	entries, err := anchor.ReadDir("tasks")
+	defer projDir.Close()
+	tasksDir, err := projDir.openDir("tasks", false)
 	if err != nil {
 		return nil, err
+	}
+	defer tasksDir.Close()
+	entries, err := tasksDir.readDir(false)
+	if err != nil {
+		return nil, err
+	}
+	metaTasksDir, _ := projDir.openDir(".agent/tasks", true)
+	if metaTasksDir != nil {
+		defer metaTasksDir.Close()
 	}
 	var tasks []TaskSummary
 	for _, entry := range entries {
@@ -130,7 +148,7 @@ func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 		if !workspace.ValidTicket(id) && !workspace.ValidSlug(id) {
 			continue
 		}
-		tasks = append(tasks, readTaskSummary(anchor, folder, id))
+		tasks = append(tasks, readTaskSummaryFromDirs(tasksDir, metaTasksDir, id))
 	}
 	return tasks, nil
 }
@@ -144,34 +162,41 @@ func ReadTaskSummary(h Host, projectName, taskID string) (TaskSummary, bool) {
 		return TaskSummary{}, false
 	}
 	folder := filepath.Join(h.Root, projectName)
-	anchor, err := NewAnchor(folder)
+	projDir, err := openPinnedDir(folder, true)
 	if err != nil {
 		return TaskSummary{}, false
 	}
-	dir, err := anchor.open(filepath.Join("tasks", taskID), true)
+	defer projDir.Close()
+	taskDir, err := projDir.openDir("tasks/"+taskID, false)
 	if err != nil {
 		return TaskSummary{}, false
 	}
-	dir.Close()
-	return readTaskSummary(anchor, folder, taskID), true
-}
-
-func readTaskSummary(anchor Anchor, folder, id string) TaskSummary {
-	summary := TaskSummary{ID: id}
-	briefPath := filepath.Join("tasks", id, "BRIEF.md")
-	if meta, err := readTaskBrief(anchor, briefPath); err == nil {
+	defer taskDir.Close()
+	summary := TaskSummary{ID: taskID}
+	if meta, err := readTaskBriefAt(taskDir, "BRIEF.md"); err == nil {
 		summary.Ticket = meta.Ticket
 		summary.Title = meta.Title
 		summary.Status = meta.Status
 	}
-	if meta, err := readTaskMetaFile(folder, id); err == nil {
-		if meta.Status != "" {
-			summary.Status = meta.Status
-		}
-		if meta.HasTicket && meta.Ticket != "" && meta.Ticket != "none" {
-			summary.Ticket = meta.Ticket
-		} else if !meta.HasTicket && summary.Ticket == "none" {
-			summary.Ticket = ""
+	if meta, err := readTaskMetaAt(projDir, ".agent/tasks/"+taskID+"/meta.json", true, taskID); err == nil {
+		applyTaskMeta(&summary, meta)
+	}
+	if summary.Title == "" {
+		summary.Title = taskID
+	}
+	return summary, true
+}
+
+func readTaskSummaryFromDirs(tasksDir, metaTasksDir *pinnedDir, id string) TaskSummary {
+	summary := TaskSummary{ID: id}
+	if meta, err := readTaskBriefAt(tasksDir, id+"/BRIEF.md"); err == nil {
+		summary.Ticket = meta.Ticket
+		summary.Title = meta.Title
+		summary.Status = meta.Status
+	}
+	if metaTasksDir != nil {
+		if meta, err := readTaskMetaAt(metaTasksDir, id+"/meta.json", false, id); err == nil {
+			applyTaskMeta(&summary, meta)
 		}
 	}
 	if summary.Title == "" {
@@ -180,14 +205,25 @@ func readTaskSummary(anchor Anchor, folder, id string) TaskSummary {
 	return summary
 }
 
-func readTaskMetaFile(folder, taskID string) (taskMetaLite, error) {
-	full := filepath.Join(folder, ".agent", "tasks", taskID, "meta.json")
-	file, info, err := openRegularFixed(full)
+func applyTaskMeta(summary *TaskSummary, meta taskMetaLite) {
+	if meta.Status != "" {
+		summary.Status = meta.Status
+	}
+	if meta.HasTicket && meta.Ticket != "" && meta.Ticket != "none" {
+		summary.Ticket = meta.Ticket
+	} else if !meta.HasTicket && summary.Ticket == "none" {
+		summary.Ticket = ""
+	}
+}
+
+func readTaskMetaAt(base *pinnedDir, rel string, allowHidden bool, taskID string) (taskMetaLite, error) {
+	file, info, err := base.openRegular(rel, allowHidden)
 	if err != nil {
 		return taskMetaLite{}, err
 	}
 	defer file.Close()
-	stamp := stampFromStat(info.Size(), info.ModTime())
+	full := base.path + "/" + rel
+	stamp := stampFromFileInfo(info)
 	if cached, ok := taskMetaCache.get(full, stamp); ok {
 		return cached, nil
 	}
@@ -225,13 +261,23 @@ func CountOpenTasks(h Host, projectName string) int {
 		return 0
 	}
 	folder := filepath.Join(h.Root, projectName)
-	anchor, err := NewAnchor(folder)
+	projDir, err := openPinnedDir(folder, true)
 	if err != nil {
 		return 0
 	}
-	entries, err := anchor.ReadDir("tasks")
+	defer projDir.Close()
+	tasksDir, err := projDir.openDir("tasks", false)
 	if err != nil {
 		return 0
+	}
+	defer tasksDir.Close()
+	entries, err := tasksDir.readDir(false)
+	if err != nil {
+		return 0
+	}
+	metaTasksDir, _ := projDir.openDir(".agent/tasks", true)
+	if metaTasksDir != nil {
+		defer metaTasksDir.Close()
 	}
 	open := 0
 	for _, entry := range entries {
@@ -242,13 +288,15 @@ func CountOpenTasks(h Host, projectName string) int {
 		if !workspace.ValidTicket(id) && !workspace.ValidSlug(id) {
 			continue
 		}
-		if meta, err := readTaskMetaFile(folder, id); err == nil && meta.Status != "" {
-			if meta.Status != "closed" {
-				open++
+		if metaTasksDir != nil {
+			if meta, err := readTaskMetaAt(metaTasksDir, id+"/meta.json", false, id); err == nil && meta.Status != "" {
+				if meta.Status != "closed" {
+					open++
+				}
+				continue
 			}
-			continue
 		}
-		if brief, err := readTaskBrief(anchor, filepath.Join("tasks", id, "BRIEF.md")); err == nil && brief.Status == "closed" {
+		if brief, err := readTaskBriefAt(tasksDir, id+"/BRIEF.md"); err == nil && brief.Status == "closed" {
 			continue
 		}
 		open++
@@ -256,17 +304,26 @@ func CountOpenTasks(h Host, projectName string) int {
 	return open
 }
 
-// readTaskBrief reads the leading YAML front matter and title from a task's BRIEF.md.
-// Only a --- on the first line opens front matter, so a Markdown horizontal rule in the body
-// never restarts front-matter parsing. Results are cached by (size, mtime) on a pinned handle.
 func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
-	file, info, err := anchor.openRegular(path)
+	dir, err := openPinnedDir(anchor.root, true)
+	if err != nil {
+		return taskBriefMeta{}, err
+	}
+	defer dir.Close()
+	return readTaskBriefAt(dir, path)
+}
+
+// readTaskBriefAt reads the leading YAML front matter and title from a task's BRIEF.md.
+// Only a --- on the first line opens front matter, so a Markdown horizontal rule in the body
+// never restarts front-matter parsing. Results are cached by live stat stamp on a pinned handle.
+func readTaskBriefAt(base *pinnedDir, rel string) (taskBriefMeta, error) {
+	file, info, err := base.openRegular(rel, false)
 	if err != nil {
 		return taskBriefMeta{}, err
 	}
 	defer file.Close()
-	stamp := stampFromStat(info.Size(), info.ModTime())
-	cacheKey := anchor.root + "/" + path
+	stamp := stampFromFileInfo(info)
+	cacheKey := base.path + "/" + rel
 	if cached, ok := briefCache.get(cacheKey, stamp); ok {
 		return cached, nil
 	}
@@ -321,16 +378,16 @@ func readTaskBrief(anchor Anchor, path string) (taskBriefMeta, error) {
 	return meta, nil
 }
 
-// readNotePreview reads a bounded, clipped, redacted preview of a markdown note, cached by
-// (size, mtime) on a pinned handle so project detail never re-redacts unchanged notes.
-func readNotePreview(anchor Anchor, rel string, maxRunes int) (string, error) {
-	file, info, err := anchor.openRegular(rel)
+// readNotePreviewAt reads a bounded, clipped, redacted preview of a markdown note from a pinned
+// directory handle, cached by live stat stamp so project detail never re-redacts unchanged notes.
+func readNotePreviewAt(base *pinnedDir, name string, maxRunes int) (string, error) {
+	file, info, err := base.openRegular(name, false)
 	if err != nil {
 		return "", err
 	}
 	defer file.Close()
-	stamp := stampFromStat(info.Size(), info.ModTime())
-	cacheKey := fmt.Sprintf("%s/%s#%d", anchor.root, rel, maxRunes)
+	stamp := stampFromFileInfo(info)
+	cacheKey := fmt.Sprintf("%s/%s#%d", base.path, name, maxRunes)
 	if cached, ok := noteCache.get(cacheKey, stamp); ok {
 		return cached, nil
 	}
@@ -358,41 +415,56 @@ func ListProjectNotes(h Host, projectName string) ([]NoteRecord, error) {
 		return nil, fmt.Errorf("invalid project name %q", projectName)
 	}
 	folder := filepath.Join(h.Root, projectName)
-	anchor, err := NewAnchor(folder)
+	projDir, err := openPinnedDir(folder, true)
 	if err != nil {
 		return nil, err
 	}
-	paths := []string{"notes/STATE.md", "notes/PROJECT.md"}
-	if entries, err := anchor.ReadDir("notes/knowledge"); err == nil {
-		var topics []string
-		for _, entry := range entries {
-			if entry.IsDir() || !IsMarkdown(entry.Name()) {
-				continue
-			}
-			rel := "notes/knowledge/" + entry.Name()
-			if ProjectNoteAllowed(rel) {
-				topics = append(topics, rel)
-			}
-		}
-		sort.Strings(topics)
-		paths = append(paths, topics...)
+	defer projDir.Close()
+	notesDir, err := projDir.openDir("notes", false)
+	if err != nil {
+		return nil, nil
 	}
+	defer notesDir.Close()
 	var notes []NoteRecord
-	for _, rel := range paths {
-		limit := 2400
-		if strings.HasPrefix(rel, "notes/knowledge/") {
-			limit = 600
-		}
-		content, err := readNotePreview(anchor, rel, limit)
+	for _, name := range []string{"STATE.md", "PROJECT.md"} {
+		content, err := readNotePreviewAt(notesDir, name, 2400)
 		if err != nil {
 			continue
 		}
 		notes = append(notes, NoteRecord{
-			ID:      rel,
-			Name:    filepath.Base(rel),
+			ID:      "notes/" + name,
+			Name:    name,
 			Content: content,
 			Project: projectName,
 		})
+	}
+	if knowledgeDir, err := notesDir.openDir("knowledge", false); err == nil {
+		defer knowledgeDir.Close()
+		if entries, err := knowledgeDir.readDir(false); err == nil {
+			var topics []string
+			for _, entry := range entries {
+				if entry.IsDir() || !IsMarkdown(entry.Name()) {
+					continue
+				}
+				rel := "notes/knowledge/" + entry.Name()
+				if ProjectNoteAllowed(rel) {
+					topics = append(topics, entry.Name())
+				}
+			}
+			sort.Strings(topics)
+			for _, name := range topics {
+				content, err := readNotePreviewAt(knowledgeDir, name, 600)
+				if err != nil {
+					continue
+				}
+				notes = append(notes, NoteRecord{
+					ID:      "notes/knowledge/" + name,
+					Name:    name,
+					Content: content,
+					Project: projectName,
+				})
+			}
+		}
 	}
 	return notes, nil
 }
@@ -407,7 +479,12 @@ func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord 
 		limit = 20
 	}
 	inbox := filepath.Join(h.Root, projectName, ".agent", "inbox")
-	entries, err := ReadDirFixed(inbox)
+	inboxDir, err := openPinnedDir(inbox, true)
+	if err != nil {
+		return nil
+	}
+	defer inboxDir.Close()
+	entries, err := inboxDir.readDir(false)
 	if err != nil {
 		return nil
 	}
@@ -425,12 +502,13 @@ func ListProjectRequests(h Host, projectName string, limit int) []RequestRecord 
 	}
 	records := make([]RequestRecord, 0, len(names))
 	for i := len(names) - 1; i >= 0; i-- {
-		full := filepath.Join(inbox, names[i])
-		file, info, err := openRegularFixed(full)
+		name := names[i]
+		file, info, err := inboxDir.openRegular(name, false)
 		if err != nil {
 			continue
 		}
-		stamp := stampFromStat(info.Size(), info.ModTime())
+		full := inbox + "/" + name
+		stamp := stampFromFileInfo(info)
 		if cached, ok := requestCache.get(full, stamp); ok {
 			file.Close()
 			if cached.ID != "" && cached.To == projectName {
@@ -500,7 +578,7 @@ func readFullNoteCached(anchor Anchor, rel string) (string, error) {
 	if info.Size() > maxMarkdown {
 		return "", fmt.Errorf("file too large")
 	}
-	stamp := stampFromStat(info.Size(), info.ModTime())
+	stamp := stampFromFileInfo(info)
 	cacheKey := anchor.root + "/" + rel + "#full"
 	if cached, ok := noteCache.get(cacheKey, stamp); ok {
 		return cached, nil

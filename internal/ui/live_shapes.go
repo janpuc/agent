@@ -241,11 +241,7 @@ func retained(text string, limit int) string {
 }
 
 func (h *liveHandler) generation(project string) int {
-	data, err := view.OpenRegularFile(filepath.Join(h.vh.Root, project, ".agent", "generation"), 256)
-	if err != nil {
-		return 1
-	}
-	n, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	n, err := strconv.Atoi(view.ReadGeneration(filepath.Join(h.vh.Root, project)))
 	if err != nil || n < 1 {
 		return 1
 	}
@@ -625,6 +621,31 @@ func clipTitle(text string, limit int) string {
 		}
 	}
 	return strings.TrimRight(cut, ",.;:(")
+}
+
+// liveOneTask projects title and status for a single task without scanning every task in the project.
+func (h *liveHandler) liveOneTask(project, taskID string) (title, status string, ok bool) {
+	t, found := view.ReadTaskSummary(h.vh, project, taskID)
+	if !found {
+		return "", "", false
+	}
+	title = clipTitle(taskTitle(t.ID, t.Title), 160)
+	if t.Status == "closed" {
+		return title, "stopped", true
+	}
+	id := conversationID(project, t.ID)
+	waiting, deciding := false, false
+	for _, a := range h.liveAttention() {
+		if a.ProjectID == project && a.ConversationID == id {
+			waiting = true
+			deciding = deciding || a.Kind != "ready"
+		}
+	}
+	column := taskColumn(t.Status, waiting)
+	folder := filepath.Join(h.vh.Root, project)
+	running := column != "closed" && ws.RunningTask(folder, t.ID)
+	ready := column == "needs-you" && !deciding && h.closeReady(project, t.ID)
+	return title, taskStatus(column, running, ready), true
 }
 
 func (h *liveHandler) liveTasks(project string) ([]uiTask, int) {

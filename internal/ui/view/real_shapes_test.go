@@ -1,14 +1,18 @@
 package view
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
 	"github.com/janpuc/agent/internal/registry"
+	"github.com/janpuc/agent/internal/runner"
 	"github.com/janpuc/agent/internal/schedule"
 )
 
@@ -332,4 +336,278 @@ func TestStatValidatedCachesInvalidateOnChange(t *testing.T) {
 	if _, err := ReadTaskNote(h, "alpha", "t1", "STATE.md"); err == nil {
 		t.Fatalf("ReadTaskNote accepted a symlink replacing a cached file")
 	}
+}
+
+func atomicWriteFixedTime(t *testing.T, path string, data []byte, ts time.Time) {
+	t.Helper()
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(tmp, ts, ts); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSameSizeAtomicReplaceInvalidatesCaches(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("inode/ctime stamp validation runs on Linux")
+	}
+	home := t.TempDir()
+	root := filepath.Join(home, "Development")
+	proj := filepath.Join(root, "alpha")
+	os.MkdirAll(filepath.Join(proj, "tasks/t1"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".agent/tasks/t1"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".agent/messages/receipts"), 0o755)
+	os.MkdirAll(filepath.Join(proj, "notes/knowledge"), 0o755)
+	sdir := runner.SessionDir(home, proj)
+	os.MkdirAll(sdir, 0o755)
+
+	fixed := time.Date(2026, 11, 30, 8, 0, 0, 0, time.UTC)
+	taskState := filepath.Join(proj, "tasks/t1/STATE.md")
+	knowNote := filepath.Join(proj, "notes/knowledge/k1.md")
+	ulid := "01J9ABCDEFGHJKMNPQRST00001"
+	receiptFile := filepath.Join(proj, ".agent/messages/receipts", ulid+".json")
+	sessFile := filepath.Join(sdir, "2026-11-30T08-00-00-000Z_alpha-1.jsonl")
+
+	stateV1 := []byte("# State\n\n## Pending approvals\n\n- Alpha?\n")
+	stateV2 := []byte("# State\n\n## Pending approvals\n\n- Bravo?\n")
+	noteV1 := []byte("# K1\n\nVersion A.\n")
+	noteV2 := []byte("# K1\n\nVersion B.\n")
+	recV1 := []byte(`{"actionId":"` + ulid + `","status":"delivered","at":"2026-11-30T08:00:01Z"}`)
+	recV2 := []byte(`{"actionId":"` + ulid + `","status":"delivered","at":"2026-11-30T08:00:02Z"}`)
+	sessV1 := []byte(`{"type":"model_change","id":"m1","timestamp":"2026-11-30T08:00:00Z","provider":"p","modelId":"modA"}` + "\n" +
+		`{"type":"message","id":"u1","timestamp":"2026-11-30T08:00:01Z","message":{"role":"user","content":"One"}}` + "\n")
+	sessV2 := []byte(`{"type":"model_change","id":"m1","timestamp":"2026-11-30T08:00:00Z","provider":"p","modelId":"modB"}` + "\n" +
+		`{"type":"message","id":"u1","timestamp":"2026-11-30T08:00:01Z","message":{"role":"user","content":"Two"}}` + "\n")
+
+	if len(stateV1) != len(stateV2) || len(noteV1) != len(noteV2) || len(recV1) != len(recV2) || len(sessV1) != len(sessV2) {
+		t.Fatalf("test fixture versions must have identical byte lengths")
+	}
+
+	atomicWriteFixedTime(t, taskState, stateV1, fixed)
+	atomicWriteFixedTime(t, knowNote, noteV1, fixed)
+	atomicWriteFixedTime(t, receiptFile, recV1, fixed)
+	atomicWriteFixedTime(t, sessFile, sessV1, fixed)
+
+	h := Host{Home: home, Name: "aether", Root: root, Registry: &registry.Registry{
+		Hosts:    map[string]registry.Host{"aether": {Root: root}},
+		Projects: map[string]registry.Project{"alpha": {Host: "aether"}},
+		Defaults: registry.Defaults{Host: "aether"},
+	}}
+
+	// Warm every cache on V1.
+	if n, err := ReadTaskNote(h, "alpha", "t1", "STATE.md"); err != nil || !strings.Contains(n.Content, "Alpha?") {
+		t.Fatalf("v1 task note: %v %+v", err, n)
+	}
+	if ns, err := ListProjectNotes(h, "alpha"); err != nil || len(ns) != 1 || !strings.Contains(ns[0].Content, "Version A.") {
+		t.Fatalf("v1 project note: %v %+v", err, ns)
+	}
+	if rs := ListDeliveryReceipts(root, "alpha", ""); len(rs) != 1 || rs[0].At != "2026-11-30T08:00:01Z" {
+		t.Fatalf("v1 receipts: %+v", rs)
+	}
+	reader, err := NewChatReader(home, proj, "alpha", "")
+	if err != nil {
+		t.Fatalf("v1 reader: %v", err)
+	}
+	if m := reader.LatestModel(); m != "p/modA" {
+		t.Fatalf("v1 model = %q, want p/modA", m)
+	}
+	if msgs, _, _, _, err := reader.ReadVisiblePage(0, 10); err != nil || len(msgs) != 1 || msgs[0].Parts[0].Text != "One" {
+		t.Fatalf("v1 page: %v %+v", err, msgs)
+	}
+
+	// Atomically replace every file with identical size AND identical mtime (different inode).
+	atomicWriteFixedTime(t, taskState, stateV2, fixed)
+	atomicWriteFixedTime(t, knowNote, noteV2, fixed)
+	atomicWriteFixedTime(t, receiptFile, recV2, fixed)
+	atomicWriteFixedTime(t, sessFile, sessV2, fixed)
+
+	if n, err := ReadTaskNote(h, "alpha", "t1", "STATE.md"); err != nil || !strings.Contains(n.Content, "Bravo?") {
+		t.Fatalf("same-size atomic replace served stale task note: %v %+v", err, n)
+	}
+	if ns, err := ListProjectNotes(h, "alpha"); err != nil || len(ns) != 1 || !strings.Contains(ns[0].Content, "Version B.") {
+		t.Fatalf("same-size atomic replace served stale project note: %v %+v", err, ns)
+	}
+	if rs := ListDeliveryReceipts(root, "alpha", ""); len(rs) != 1 || rs[0].At != "2026-11-30T08:00:02Z" {
+		t.Fatalf("same-size atomic replace served stale receipt: %+v", rs)
+	}
+	if m := reader.LatestModel(); m != "p/modB" {
+		t.Fatalf("same-size atomic replace served stale model = %q, want p/modB", m)
+	}
+	if msgs, _, _, _, err := reader.ReadVisiblePage(0, 10); err != nil || len(msgs) != 1 || msgs[0].Parts[0].Text != "Two" {
+		t.Fatalf("same-size atomic replace served stale page: %v %+v", err, msgs)
+	}
+}
+
+func TestSymlinkSwapFailsClosedAfterWarmCache(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("pinned O_NOFOLLOW walks run on Linux")
+	}
+	home := t.TempDir()
+	root := filepath.Join(home, "Development")
+	proj := filepath.Join(root, "alpha")
+	os.MkdirAll(filepath.Join(proj, "notes/knowledge"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".agent/messages/receipts"), 0o755)
+	attDir := filepath.Join(home, ".local/state/agents/attention")
+	os.MkdirAll(attDir, 0o755)
+	sdir := runner.SessionDir(home, proj)
+	os.MkdirAll(sdir, 0o755)
+
+	ulid := "01J9ABCDEFGHJKMNPQRST00002"
+	knowPath := filepath.Join(proj, "notes/knowledge/k1.md")
+	recPath := filepath.Join(proj, ".agent/messages/receipts", ulid+".json")
+	attPath := filepath.Join(attDir, "alpha--t1.json")
+	sessPath := filepath.Join(sdir, "2026-11-30T08-00-00-000Z_alpha-1.jsonl")
+	secretFile := filepath.Join(home, "secret.txt")
+	os.WriteFile(secretFile, []byte("secret"), 0o644)
+
+	os.WriteFile(knowPath, []byte("# K1\n\nSafe.\n"), 0o644)
+	os.WriteFile(recPath, []byte(`{"actionId":"`+ulid+`","status":"delivered","at":"2026-11-30T08:00:01Z"}`), 0o644)
+	os.WriteFile(attPath, []byte(`{"project":"alpha","task":"t1","since":"2026-11-30T08:00:00Z","why":"idle task"}`), 0o644)
+	os.WriteFile(sessPath, []byte(`{"type":"model_change","id":"m1","timestamp":"2026-11-30T08:00:00Z","provider":"p","modelId":"m"}`+"\n"+
+		`{"type":"message","id":"u1","timestamp":"2026-11-30T08:00:01Z","message":{"role":"user","content":"Hello"}}`+"\n"), 0o644)
+
+	h := Host{Home: home, Name: "aether", Root: root, Registry: &registry.Registry{
+		Hosts:    map[string]registry.Host{"aether": {Root: root}},
+		Projects: map[string]registry.Project{"alpha": {Host: "aether"}},
+		Defaults: registry.Defaults{Host: "aether"},
+	}}
+
+	// Warm caches.
+	if ns, err := ListProjectNotes(h, "alpha"); err != nil || len(ns) != 1 {
+		t.Fatalf("warm notes: %v %+v", err, ns)
+	}
+	if rs := ListDeliveryReceipts(root, "alpha", ""); len(rs) != 1 {
+		t.Fatalf("warm receipts: %+v", rs)
+	}
+	if items, err := ListAttention(home); err != nil || len(items) != 1 {
+		t.Fatalf("warm attention: %v %+v", err, items)
+	}
+	reader, err := NewChatReader(home, proj, "alpha", "")
+	if err != nil {
+		t.Fatalf("warm reader: %v", err)
+	}
+	if _, _, _, _, err := reader.ReadVisiblePage(0, 10); err != nil {
+		t.Fatalf("warm page: %v", err)
+	}
+	if m := reader.LatestModel(); m != "p/m" {
+		t.Fatalf("warm model: %q", m)
+	}
+
+	// Swap leaf files to symlinks and verify every cached reader refuses them.
+	os.Remove(knowPath)
+	os.Symlink(secretFile, knowPath)
+	if ns, err := ListProjectNotes(h, "alpha"); err != nil || len(ns) != 0 {
+		t.Fatalf("ListProjectNotes served symlinked note: %v %+v", err, ns)
+	}
+
+	os.Remove(recPath)
+	os.Symlink(secretFile, recPath)
+	if rs := ListDeliveryReceipts(root, "alpha", ""); len(rs) != 0 {
+		t.Fatalf("ListDeliveryReceipts served symlinked receipt: %+v", rs)
+	}
+
+	os.Remove(attPath)
+	os.Symlink(secretFile, attPath)
+	if items, err := ListAttention(home); err != nil || len(items) != 0 {
+		t.Fatalf("ListAttention served symlinked attention file: %v %+v", err, items)
+	}
+
+	os.Remove(sessPath)
+	os.Symlink(secretFile, sessPath)
+	if _, _, _, _, err := reader.ReadVisiblePage(0, 10); err == nil {
+		t.Fatalf("ReadVisiblePage served cached data after leaf symlink swap")
+	}
+	if m := reader.LatestModel(); m != "" {
+		t.Fatalf("LatestModel served cached model %q after leaf symlink swap", m)
+	}
+
+	// Swap ancestor session directory to a symlink and verify NewChatReader fails closed.
+	realMoved := filepath.Join(home, "moved-sessions")
+	os.Rename(sdir, realMoved)
+	os.Symlink(realMoved, sdir)
+	if _, err := NewChatReader(home, proj, "alpha", ""); err == nil {
+		t.Fatalf("NewChatReader accepted symlinked session directory")
+	}
+}
+
+func TestConcurrentReadsDuringAtomicWrites(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, "Development")
+	proj := filepath.Join(root, "alpha")
+	os.MkdirAll(filepath.Join(proj, "tasks/t1"), 0o755)
+	os.MkdirAll(filepath.Join(proj, ".agent/tasks/t1"), 0o755)
+	os.MkdirAll(filepath.Join(proj, "notes"), 0o755)
+	sdir := runner.SessionDir(home, proj)
+	os.MkdirAll(sdir, 0o755)
+
+	statePath := filepath.Join(proj, "tasks/t1/STATE.md")
+	metaPath := filepath.Join(proj, ".agent/tasks/t1/meta.json")
+	briefPath := filepath.Join(proj, "tasks/t1/BRIEF.md")
+	sessPath := filepath.Join(sdir, "2026-11-30T08-00-00-000Z_alpha-1.jsonl")
+
+	os.WriteFile(briefPath, []byte("---\nid: t1\nstatus: open\n---\n\nGoal: test.\n"), 0o644)
+	os.WriteFile(statePath, []byte("# State\n\n## Pending approvals\n\n- Q0?\n"), 0o644)
+	os.WriteFile(metaPath, []byte(`{"id":"t1","status":"open"}`+"\n"), 0o644)
+	os.WriteFile(sessPath, []byte(`{"type":"message","id":"u0","timestamp":"2026-11-30T08:00:00Z","message":{"role":"user","content":"Init"}}`+"\n"), 0o644)
+
+	h := Host{Home: home, Name: "aether", Root: root, Registry: &registry.Registry{
+		Hosts:    map[string]registry.Host{"aether": {Root: root}},
+		Projects: map[string]registry.Project{"alpha": {Host: "aether"}},
+		Defaults: registry.Defaults{Host: "aether"},
+	}}
+
+	var wg sync.WaitGroup
+	stop := make(chan struct{})
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := 1; i <= 40; i++ {
+			tmpS := fmt.Sprintf("%s.%d.tmp", statePath, i)
+			os.WriteFile(tmpS, []byte(fmt.Sprintf("# State\n\n## Pending approvals\n\n- Question %d?\n", i)), 0o644)
+			os.Rename(tmpS, statePath)
+
+			status := "open"
+			if i%2 == 0 {
+				status = "closed"
+			}
+			tmpM := fmt.Sprintf("%s.%d.tmp", metaPath, i)
+			os.WriteFile(tmpM, []byte(fmt.Sprintf(`{"id":"t1","status":"%s"}`+"\n", status)), 0o644)
+			os.Rename(tmpM, metaPath)
+
+			f, err := os.OpenFile(sessPath, os.O_WRONLY|os.O_APPEND, 0o644)
+			if err == nil {
+				fmt.Fprintf(f, `{"type":"message","id":"u%d","timestamp":"2026-11-30T08:00:01Z","message":{"role":"user","content":"Msg %d"}}`+"\n", i, i)
+				f.Close()
+			}
+		}
+		close(stop)
+	}()
+
+	for r := 0; r < 4; r++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+					_, _ = ReadTaskNote(h, "alpha", "t1", "STATE.md")
+					_, _ = ReadTaskSummary(h, "alpha", "t1")
+					_, _ = ListTasks(h, "alpha")
+					_ = CountOpenTasks(h, "alpha")
+					if reader, err := NewChatReader(home, proj, "alpha", ""); err == nil {
+						_, _, _, _, _ = reader.ReadVisiblePage(0, 10)
+						_ = reader.LatestModel()
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }
