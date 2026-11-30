@@ -367,8 +367,9 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
   grid-row: 1; grid-column: 1; align-self: end; justify-self: end;
   margin: 0 16px 12px 0; z-index: 4;
 }
-.jump-latest {
+.btn.sm.jump-latest {
   border-radius: 999px;
+  padding-inline: 14px;
   background: var(--bg-elevated);
   box-shadow: var(--shadow-md), var(--inset-specular);
 }

@@ -135,7 +135,7 @@ func (h *liveHandler) latestAgentPreview(project, task string) string {
 			if sp := strings.LastIndex(w, " "); sp > 40 {
 				w = w[:sp]
 			}
-			return strings.TrimRight(w, " ,;:-") + "…"
+			return strings.TrimRight(w, " ,;:-.") + "…"
 		}
 	}
 	return ""
