@@ -1424,7 +1424,6 @@ dialog {
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
   padding: 20px;
-  animation: enter 0.14s ease-out both;
 }
 dialog::backdrop {
   background: var(--veil);
@@ -1462,10 +1461,6 @@ dialog .close:hover {
 }
 dialog .list { margin-top: 12px; }
 dialog .dialog-actions { margin-top: 14px; }
-@keyframes enter {
-  from { opacity: 0; transform: translateY(6px) scale(0.99); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-}
 
 /* Custom usage meter inside Health dialog */
 .usage-row {
