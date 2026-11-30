@@ -24,8 +24,13 @@
 .lane a.link { color: var(--ink); font-weight: 500; text-decoration: none; }
 .lane a.link:hover { color: var(--accent-text); }
 .palette-choice { outline: 2px solid var(--line-focus); outline-offset: -2px; }
-.status-notice, .loading-shell { margin: 1rem auto; padding: 0 1rem; max-width: 66ch; }
-.loading-shell { display: grid; gap: 8px; justify-items: start; }
+.status-notice { margin: 1rem auto; padding: 0 1rem; max-width: 66ch; }
+.loading-shell {
+  flex: 1 1 0; min-height: 0; width: 100%; max-width: none; margin: 0;
+  padding: 1.25rem max(1rem, calc((100% - 66ch) / 2));
+  display: grid; gap: 8px; justify-items: start; align-content: start;
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+}
 .palette-keys { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 .palette-keys span { white-space: nowrap; }
 .brand:hover, :is(.brand, .link):active { color: var(--accent-text); }
@@ -45,7 +50,7 @@
 .delivery-row { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--r-xs); background: var(--bg-surface); min-width: 0; }
 .delivery-row .truncate { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .steer-toggle[aria-pressed="true"] { background: var(--accent-soft, color-mix(in srgb, var(--accent) 16%, transparent)); color: var(--accent); border-color: var(--accent); }
-.note-preview { max-height: 320px; overflow: auto; margin-top: 6px; }
+.note-preview { max-height: 320px; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; margin-top: 6px; }
 .today-framed { grid-template-columns: minmax(0, 1fr); }
 .narrow-only { display: none; }
 
@@ -54,7 +59,7 @@
       dialog .close, .tool-card > summary, .quiet-details summary, .diff-card > summary) { min-height: 44px; }
   .tool-btn, dialog .close { min-width: 44px; }
   .band :is(a, button):focus-visible { outline-offset: -2px; }
-  .band { min-height: 44px; height: auto; flex-wrap: wrap; }
+  .band { min-height: calc(44px + env(safe-area-inset-top, 0px)); height: auto; flex-wrap: wrap; }
   .band nav a { display: inline-flex; align-items: center; min-height: 44px; }
   .brand { min-height: 44px; }
   .phone-top { padding-block: 2px 8px; gap: 3px; }
@@ -128,7 +133,7 @@
 .system-turn[open] > summary::before { transform: rotate(45deg); }
 .system-turn > summary .byline { flex: 1; justify-content: space-between; }
 .system-turn[open] > summary { border-bottom: 1px solid var(--line); }
-.system-body { padding: 10px 12px; max-height: 60vh; overflow: auto; font-size: var(--text-sm); }
+.system-body { padding: 10px 12px; max-height: 60vh; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; font-size: var(--text-sm); }
 /* A closed task row keeps its id visible and cuts only its title. */
 .closed-task { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .closed-task .truncate { flex: 1 1 0; }
@@ -196,10 +201,11 @@ dialog::after {
 
 /* Flex column keeps every notice row above the shell so the composer and tab bar stay on screen. */
 .live-shell {
+  flex: 1 1 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - 44px);
-  min-height: 0;
+  overflow: hidden;
 }
 .live-shell > .status-notice {
   flex: none;
@@ -214,6 +220,15 @@ dialog::after {
   flex: 1 1 0;
   min-height: 0;
   height: auto;
+  overflow: hidden;
+}
+.live-shell > .device-stage .device {
+  height: 100%;
+  min-height: 0;
+}
+.live-shell > .work-stage .work {
+  height: 100%;
+  overflow: hidden;
 }
 
 /* Wide pages and 700 to 1049 px two-pane workspace beside the vertical rail. */
@@ -240,7 +255,7 @@ dialog::after {
 .work.compact .page-scroll { padding: 20px 20px 32px; }
 .page-pane { min-width: 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--bg-surface); }
 .page-pane .top h1 { font-size: var(--text-md); }
-.page-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 24px 28px 40px; }
+.page-scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-gutter: stable; padding: 24px 28px 40px; }
 .page-body { max-width: 760px; margin-inline: auto; }
 .page-body.page-grid { max-width: 1180px; }
 .project-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }

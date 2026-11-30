@@ -5,6 +5,25 @@ import { drafts, updateReady } from './state';
 
 mount(App, { target: document.getElementById('app')! });
 
+// Keep the fixed viewport shell matched to visualViewport so iOS Safari's on-screen keyboard and
+// dynamic address bar shrink the shell instead of panning or scrolling the document.
+function syncVisualViewport() {
+  const vv = window.visualViewport;
+  const height = Math.floor(vv ? vv.height : window.innerHeight);
+  const top = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
+  const rootStyle = document.documentElement.style;
+  if (height > 0) rootStyle.setProperty('--vvh', `${height}px`);
+  rootStyle.setProperty('--vv-top', `${top}px`);
+  if (window.scrollY !== 0 || window.scrollX !== 0) {
+    window.scrollTo(0, 0);
+  }
+}
+syncVisualViewport();
+window.visualViewport?.addEventListener('resize', syncVisualViewport);
+window.visualViewport?.addEventListener('scroll', syncVisualViewport);
+window.addEventListener('resize', syncVisualViewport);
+window.addEventListener('orientationchange', syncVisualViewport);
+
 // Register service worker for app-shell caching. After a worker activates and claims windows, it
 // posts its build SHELL list: if this tab's hashed bundle is in that list it is already current,
 // otherwise reload cleanly unless the operator has an unsent draft.

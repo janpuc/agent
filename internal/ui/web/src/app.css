@@ -7,6 +7,9 @@
 
 html, body {
   margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg-canvas);
   color: var(--ink);
   font-family: var(--font-sans);
@@ -16,6 +19,26 @@ html, body {
   overflow-wrap: anywhere;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+#app {
+  position: fixed;
+  inset: 0;
+  top: var(--vv-top, 0px);
+  height: 100vh;
+  height: 100dvh;
+  height: var(--vvh, 100dvh);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#app > [data-cockpit-ready]:not(.live-shell) {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 h1, h2, h3, p, pre, ul, ol, dl, dd, figure { margin: 0; }
@@ -284,9 +307,11 @@ button.link:hover {
    Top Preview Navigation Bar (sleek 44px chrome)
    ========================================================================== */
 .band {
-  height: 44px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--line);
+  flex: none;
+  height: calc(44px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) max(18px, env(safe-area-inset-right, 0px)) 0 max(18px, env(safe-area-inset-left, 0px));
+  border-bottom: 0;
+  box-shadow: inset 0 -1px var(--line);
   background: var(--bg-canvas);
   display: flex;
   align-items: center;
@@ -439,6 +464,7 @@ button.link:hover {
 .phone-scroll {
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 16px;
 }
 .phone-scroll.hero {
@@ -916,6 +942,8 @@ dialog textarea {
 /* Left Rail */
 .rail {
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   background: var(--bg-canvas);
   border-right: 1px solid var(--line);
   padding: 12px 10px;
@@ -1035,6 +1063,7 @@ dialog textarea {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
   padding: 20px 26px 24px;
 }
@@ -1072,11 +1101,13 @@ dialog textarea {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   scrollbar-gutter: stable;
   padding: 20px;
 }
 .context-body.chat-side {
   padding: 0;
+  overflow: hidden;
   display: grid;
   grid-template-rows: minmax(0, 1fr) auto;
   background: var(--bg-surface);
@@ -1355,7 +1386,10 @@ dialog {
   box-shadow: var(--shadow-lg), var(--inset-specular);
   width: min(500px, calc(100% - 2rem));
   max-height: min(85dvh, 680px);
+  max-height: min(85%, calc(var(--vvh, 100dvh) - 32px), 680px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 20px;
   animation: enter 0.14s ease-out both;
 }
@@ -1441,7 +1475,7 @@ dialog .dialog-actions { margin-top: 14px; }
 }
 
 @media (max-width: 699px) {
-  .band { padding: 0 12px; gap: 8px; }
+  .band { padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px)); gap: 8px; }
   .band nav { gap: 2px; }
   .band nav a { padding: 5px 8px; font-size: 12.5px; }
   .device-stage {
@@ -1485,12 +1519,13 @@ dialog .dialog-actions { margin-top: 14px; }
 }
 
 @media (max-width: 500px) {
-  .band { padding-inline: 8px; }
+  .band { padding-inline: max(8px, env(safe-area-inset-left, 0px)) max(8px, env(safe-area-inset-right, 0px)); }
   .top { flex-wrap: wrap; gap: 6px 12px; padding-inline: 16px; }
   .composer .desktop-key { display: none; }
   .phone-dialog {
     margin: auto auto 0;
     max-height: 86dvh;
+    max-height: min(86%, calc(var(--vvh, 100dvh) - 24px));
     width: 100%;
     border-radius: var(--r-xl) var(--r-xl) 0 0;
     padding-bottom: max(18px, env(safe-area-inset-bottom));

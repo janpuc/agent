@@ -41,34 +41,65 @@
   let asideTaskId = $derived(aside && 'taskId' in aside.page.identity ? aside.page.identity.taskId : '');
   let asideItems = $derived(aside?.items.filter(m => !m.surface && !m.relatedTaskId && ($live || m.role !== 'system')) ?? []);
 
-  // Live panes open on the newest turn, keep their place when earlier turns load above, and load
-  // earlier turns on request like the phone chat.
+  // Live panes open on the newest turn, stick to the bottom only if the user was already there,
+  // keep their place when earlier turns load above, and load earlier turns on request.
+  const BOTTOM_THRESHOLD = 48;
+  function isAtBottom(el: HTMLElement): boolean {
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD;
+  }
   let mainScroller = $state<HTMLDivElement>();
   let asideScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
-  async function loadEarlier(roomId: string, scroller: HTMLDivElement | undefined) {
+  const paneStick: Record<'main' | 'aside', boolean> = { main: true, aside: true };
+  const paneRoom: Record<'main' | 'aside', string> = { main: '', aside: '' };
+  const paneLast: Record<'main' | 'aside', string> = { main: '', aside: '' };
+
+  function onPaneScroll(pane: 'main' | 'aside', scroller: HTMLDivElement | undefined) {
+    if (scroller) paneStick[pane] = isAtBottom(scroller);
+  }
+
+  async function loadEarlier(pane: 'main' | 'aside', roomId: string, scroller: HTMLDivElement | undefined) {
     if (!scroller || !$rooms[roomId]?.before || earlier[roomId] === 'loading') return;
     earlier[roomId] = 'loading';
+    paneStick[pane] = false;
     const oldHeight = scroller.scrollHeight;
     try {
       await refreshRoom(roomId, 'before');
       await tick();
       scroller.scrollTop += scroller.scrollHeight - oldHeight;
+      paneStick[pane] = isAtBottom(scroller);
       delete earlier[roomId];
     } catch { earlier[roomId] = 'failed'; }
   }
-  let landed: Record<string, string> = {};
-  function toNewest(pane: string, roomId: string, scroller: HTMLDivElement | undefined, last: string | undefined) {
-    if (!$live || route.messageId || !scroller || !last || landed[pane] === roomId + ':' + last) return;
-    landed[pane] = roomId + ':' + last;
-    void tick().then(() => { scroller.scrollTop = scroller.scrollHeight; });
+  function toNewest(pane: 'main' | 'aside', active: boolean, roomId: string, scroller: HTMLDivElement | undefined, last: string | undefined) {
+    if (!$live || !active || !scroller) {
+      paneRoom[pane] = '';
+      paneLast[pane] = '';
+      paneStick[pane] = true;
+      return;
+    }
+    if (route.messageId || !last) return;
+    const switchedRoom = paneRoom[pane] !== roomId;
+    if (!switchedRoom && paneLast[pane] === last) return;
+    paneRoom[pane] = roomId;
+    paneLast[pane] = last;
+    if (switchedRoom) {
+      paneStick[pane] = true;
+    } else if (!paneStick[pane]) {
+      return;
+    }
+    void tick().then(() => {
+      if (scroller && paneRoom[pane] === roomId && paneStick[pane]) {
+        scroller.scrollTop = scroller.scrollHeight;
+      }
+    });
   }
-  $effect(() => { if (!route.view.startsWith('review')) toNewest('main', projectId, mainScroller, main?.items.at(-1)?.id); });
-  $effect(() => { if (route.view === 'parallel') toNewest('aside', taskId, asideScroller, aside?.items.at(-1)?.id); });
+  $effect(() => { toNewest('main', shownView && !page && !route.view.startsWith('review'), projectId, mainScroller, main?.items.at(-1)?.id); });
+  $effect(() => { toNewest('aside', shownView && route.view === 'parallel', taskId, asideScroller, aside?.items.at(-1)?.id); });
 </script>
 
-{#snippet more(roomId: string, scroller: HTMLDivElement | undefined)}
-  <button class="btn quiet sm xs bleed-l" type="button" onclick={() => loadEarlier(roomId, scroller)} disabled={earlier[roomId] === 'loading'}>{earlier[roomId] === 'loading' ? 'Loading earlier messages' : earlier[roomId] === 'failed' ? 'Retry earlier messages' : 'Load earlier'}</button>
+{#snippet more(pane: 'main' | 'aside', roomId: string, scroller: HTMLDivElement | undefined)}
+  <button class="btn quiet sm xs bleed-l" type="button" onclick={() => loadEarlier(pane, roomId, scroller)} disabled={earlier[roomId] === 'loading'}>{earlier[roomId] === 'loading' ? 'Loading earlier messages' : earlier[roomId] === 'failed' ? 'Retry earlier messages' : 'Load earlier'}</button>
 {/snippet}
 
 <main class="work-stage" hidden={!shownView}>
@@ -147,9 +178,9 @@
           </a>
         </div>
       </header>
-      <div class="pane-scroll turns" aria-label="Project conversation" bind:this={mainScroller}>
+      <div class="pane-scroll turns" aria-label="Project conversation" bind:this={mainScroller} onscroll={() => onPaneScroll('main', mainScroller)}>
         <div class="spread">
-          {#if $live && main?.before}{@render more(projectId, mainScroller)}{:else}<span></span>{/if}
+          {#if $live && main?.before}{@render more('main', projectId, mainScroller)}{:else}<span></span>{/if}
           {#if usage && $live}<span class="meta" title="Pi session generation of this project. Rotation due means the agent offers /rotate after its current task.">Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</span>
           {:else if usage}<button type="button" class="btn quiet sm xs" onclick={() => openDialog('health')}>Generation {usage.generation}{usage.rotationDue ? ', rotation due' : ''}</button>{/if}
         </div>
@@ -179,7 +210,7 @@
         {#if diff}<Diff {diff}/>{:else}<h2 id="diff-title">Diff</h2><p class="meta">No diff is available for this turn.</p>{/if}
       </section>
       <section class="context-body chat-side" hidden={route.view !== 'parallel'} aria-labelledby="side-title">
-        <div class="pane-scroll turns" aria-label="Task conversation" bind:this={asideScroller}>
+        <div class="pane-scroll turns" aria-label="Task conversation" bind:this={asideScroller} onscroll={() => onPaneScroll('aside', asideScroller)}>
           {#if aside}
             <div class="spread">
               {#if $live && asideTaskId}
@@ -191,7 +222,7 @@
               <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
             </div>
             <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
-            {#if $live && aside.before}<div>{@render more(taskId, asideScroller)}</div>{/if}
+            {#if $live && aside.before}<div>{@render more('aside', taskId, asideScroller)}</div>{/if}
             {#each asideItems as message (message.id)}
               <Message {message} surface="side" conversationId={taskId}/>
             {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}

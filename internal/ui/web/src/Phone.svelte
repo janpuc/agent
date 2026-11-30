@@ -21,20 +21,34 @@
   let roomMessages = $derived(room?.items.filter(m => !m.surface) ?? []);
   // From 700 px live mode shows every screen beside the workspace rail, so this shell steps aside.
   let shown = $derived(!($live && $wide) && ['needs', 'projects', 'chat', ...($live ? ['today', 'usage'] : [])].includes(route.view));
+  const BOTTOM_THRESHOLD = 48;
+  function isAtBottom(el: HTMLElement): boolean {
+    return el.scrollHeight - el.scrollTop - el.clientHeight <= BOTTOM_THRESHOLD;
+  }
   let chatScroller = $state<HTMLDivElement>();
   let earlier = $state<Record<string, 'loading' | 'failed'>>({});
-  let lastScrolled = $state('');
+  let stickToBottom = true;
+  let lastRoomId = '';
+  let lastMessageId = '';
+
+  function onChatScroll() {
+    if (chatScroller) stickToBottom = isAtBottom(chatScroller);
+  }
 
   async function loadEarlier() {
     const scroller = chatScroller;
     const roomId = id;
     if (!scroller || !room?.before || earlier[roomId] === 'loading') return;
     earlier[roomId] = 'loading';
+    stickToBottom = false;
     const oldHeight = scroller.scrollHeight;
     try {
       await refreshRoom(roomId, 'before');
       await tick();
-      if (id === roomId && route.view === 'chat') scroller.scrollTop += scroller.scrollHeight - oldHeight;
+      if (id === roomId && route.view === 'chat') {
+        scroller.scrollTop += scroller.scrollHeight - oldHeight;
+        stickToBottom = isAtBottom(scroller);
+      }
       delete earlier[roomId];
     } catch { earlier[roomId] = 'failed'; }
   }
@@ -42,13 +56,32 @@
     if (!$projects[projectId]) await refreshProject(projectId).catch(() => {});
     openDialog('project-sheet');
   }
-  // Scroll live chat to the newest message when entering a room without a message anchor.
+  // Land at the newest turn when opening a live room without a message anchor, and stick to the
+  // bottom on subsequent turns only if the user was already at the bottom.
   $effect(() => {
-    if (!$live || route.view !== 'chat' || route.messageId || !room || !chatScroller) return;
-    const key = id + ':' + (roomMessages.at(-1)?.id ?? '');
-    if (key === lastScrolled) return;
-    lastScrolled = key;
-    void tick().then(() => { if (chatScroller) chatScroller.scrollTop = chatScroller.scrollHeight; });
+    if (!$live || !shown || route.view !== 'chat') {
+      lastRoomId = '';
+      lastMessageId = '';
+      stickToBottom = true;
+      return;
+    }
+    if (route.messageId || !room || !chatScroller) return;
+    const newestId = roomMessages.at(-1)?.id ?? '';
+    const switchedRoom = lastRoomId !== id;
+    if (!switchedRoom && lastMessageId === newestId) return;
+    lastRoomId = id;
+    lastMessageId = newestId;
+    if (switchedRoom) {
+      stickToBottom = true;
+    } else if (!stickToBottom) {
+      return;
+    }
+    const targetRoom = id;
+    void tick().then(() => {
+      if (chatScroller && id === targetRoom && stickToBottom) {
+        chatScroller.scrollTop = chatScroller.scrollHeight;
+      }
+    });
   });
   $effect(() => {
     if (route.view === 'chat' && room && $focusPhoneDraft === id) {
@@ -137,7 +170,7 @@
             <span class={'status ' + statusClass[page.status]}>{statusLabel[page.status]}</span>
           </div>
         </header>
-        <div class="phone-scroll turns" aria-label={page.title + ' timeline'} bind:this={chatScroller}>
+        <div class="phone-scroll turns" aria-label={page.title + ' timeline'} bind:this={chatScroller} onscroll={onChatScroll}>
           <ConversationStatus {source} loaded exact={!!route.messageId} retry={retrySource}/>
           {#if room.before || page.firstUnreadId}
             <div class="spread">
