@@ -10,9 +10,6 @@
   let targetLabel = $derived(id.includes('__') ? id.slice(id.lastIndexOf('__') + 2) : title);
   let scope = $derived(mode === 'terminal' ? 'Session ' + session : queued ? `${queued}\u00a0queued` : mode === 'side' || (mode === 'phone' && task) ? 'Task draft' : 'Project draft');
 
-  let steer = $state(false);
-  // Steering needs a running turn, so it is offered only while the target is working.
-  let steering = $derived(steer && working);
   let sending = $state(false);
   let draftText = $derived($drafts[id] ?? '');
 
@@ -20,13 +17,13 @@
     previewReceipts.update(old => ({ ...old, [receiptKey]: true }));
   }
 
-  async function submit() {
+  async function submit(useSteer = false) {
     if (sending || !draftText.trim()) return;
     const text = draftText;
-    const useSteer = steering;
+    const steerNow = useSteer && working;
     sending = true;
     drafts.update(old => ({ ...old, [id]: '' }));
-    const res = await sendChatMessage(id, text, useSteer);
+    const res = await sendChatMessage(id, text, steerNow);
     sending = false;
     if (res.status === 'failed' && !res.retryable) {
       // Restore draft if the server refused before queueing (e.g. invalid input).
@@ -40,32 +37,32 @@
   <!-- On phone the chat header already names the target, so the draft and its buttons share one row. -->
   {#if mode !== 'phone'}
     <div class="composer-meta">
-      <span class="meta meta-pairs"><span>To: {targetLabel}</span><span>{steering ? 'Steer running turn' : 'Next idle point'}</span></span>
+      <span class="meta meta-pairs"><span>To: {targetLabel}</span><span>{working ? 'Queues until current step finishes' : 'Ready now'}</span></span>
     </div>
   {/if}
   <div class="composer-tray" class:inline={mode === 'phone'}>
     <label class="sr-only" for={'draft-' + mode}>Message for {targetLabel}</label>
     <div class="composer-grow" data-value={draftText + ' '}>
-      <textarea id={'draft-' + mode} rows={1} placeholder={steering ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
+      <textarea id={'draft-' + mode} rows={1} placeholder={'Message ' + targetLabel} value={draftText} oninput={e => {
         const text = e.currentTarget.value;
         drafts.update(old => ({ ...old, [id]: text }));
       }} onkeydown={e => {
         if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'Enter' && !e.isComposing) {
           e.preventDefault();
-          void submit();
+          void submit(false);
         }
       }}></textarea>
     </div>
     <div class="composer-bar">
       <div class="composer-tools">
         {#if working}
-          <button type="button" class="btn quiet sm xs steer-toggle" aria-pressed={steer} onclick={() => steer = !steer}>
-            {steer ? 'Steer on' : 'Steer'}
+          <button type="button" class="btn quiet sm xs" title="Interrupt the running turn with this message" disabled={sending || !draftText.trim()} onclick={() => void submit(true)}>
+            Interrupt now
           </button>
         {/if}
       </div>
-      <button type="button" class="btn primary sm" aria-keyshortcuts="Meta+Enter Control+Enter" disabled={sending || !draftText.trim()} onclick={() => void submit()}>
-        {sending ? 'Sending' : steering ? 'Steer' : 'Send'} <kbd class="desktop-key" aria-hidden="true">⌘↵</kbd>
+      <button type="button" class="btn primary sm" aria-keyshortcuts="Meta+Enter Control+Enter" disabled={sending || !draftText.trim()} onclick={() => void submit(false)}>
+        {sending ? 'Sending' : 'Send'} <kbd class="desktop-key" aria-hidden="true">⌘↵</kbd>
       </button>
     </div>
   </div>
