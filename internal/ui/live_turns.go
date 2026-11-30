@@ -95,6 +95,68 @@ func (h *liveHandler) closeReady(project, task string) bool {
 	return strings.TrimSpace(lines[len(lines)-1]) == "TASK_CLOSE_READY"
 }
 
+// latestAgentPreview returns a plain-text preview (up to 140 runes, redacted) of the latest
+// assistant reply for a project or task conversation, or empty when no reply exists yet.
+func (h *liveHandler) latestAgentPreview(project, task string) string {
+	cwd := filepath.Join(h.vh.Root, project)
+	if task != "" {
+		cwd = filepath.Join(cwd, "tasks", task)
+	}
+	reader, err := view.NewChatReader(h.vh.Home, cwd, project, task)
+	if err != nil {
+		return ""
+	}
+	messages, _, _, _, err := reader.ReadVisiblePage(0, 4)
+	if err != nil || len(messages) == 0 {
+		return ""
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if messages[i].Role != "assistant" {
+			continue
+		}
+		raw := stripSentinels(partText(messages[i].Parts))
+		if raw == "" {
+			continue
+		}
+		plain := plainPreview(raw)
+		if plain != "" {
+			clipped := retained(plain, 140)
+			if r := []rune(clipped); len(r) > 140 {
+				w := string(r[:140])
+				if sp := strings.LastIndex(w, " "); sp > 40 {
+					w = w[:sp]
+				}
+				clipped = strings.TrimRight(w, " ,;:")
+			}
+			return clipped
+		}
+	}
+	return ""
+}
+
+// plainPreview turns markdown prose into a single clean line for Needs you previews.
+func plainPreview(markdown string) string {
+	var parts []string
+	inFence := false
+	for _, raw := range strings.Split(strings.ReplaceAll(markdown, "\r\n", "\n"), "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.HasPrefix(line, "```") {
+			inFence = !inFence
+			continue
+		}
+		if inFence || line == "" {
+			continue
+		}
+		line = strings.TrimLeft(line, "#>-*+ ")
+		line = strings.NewReplacer("**", "", "__", "", "`", "").Replace(line)
+		line = strings.TrimSpace(line)
+		if line != "" {
+			parts = append(parts, line)
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
 // taskTitle turns a brief's first line into a title: a leading "Goal:" or "Task:" goes, and a line
 // that only points at instructions elsewhere gives way to the task id.
 func taskTitle(id, line string) string {

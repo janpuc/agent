@@ -422,10 +422,14 @@ func (h *liveHandler) liveAttention() []uiAttention {
 				kind, label, title = "decision", "Decision needed", question
 			} else {
 				kind, label = "ready", "Reply to read"
-				if title == "" && hasTaskInfo {
+				if preview := h.latestAgentPreview(a.Project, a.Task); preview != "" {
+					title = preview
+				} else if title == "" && hasTaskInfo {
 					title = retained(taskTitle(a.Task, taskInfo.Title), 120)
 				}
 			}
+		} else if title == "" {
+			title = h.latestAgentPreview(a.Project, "")
 		}
 		if title == "" {
 			title = "Waiting for you"
