@@ -2,7 +2,7 @@
 export type Status = "working" | "idle" | "waiting" | "blocked" | "stopped" | "unknown" | "closing" | "closed";
 export type AttentionKind = "blocker" | "decision" | "ready";
 export type Capabilities = { read: boolean; write: boolean; terminalSnapshot: boolean; terminalControl: boolean };
-export type Project = { id: string; title: string; status: Status; summary: string; conversationId?: string };
+export type Project = { id: string; title: string; status: Status; summary: string; conversationId?: string; lastActivityAt?: string };
 export type Attention = { id: string; kind: AttentionKind; label: string; title: string; subtitle: string; at: string; projectId: string; conversationId: string; messageId: string };
 export type TimelineItem = { id: string; at: string; title: string; subtitle: string; kind?: AttentionKind; label?: string; sourceId?: string };
 export type Today = { baselineAt: string; changes: Array<TimelineItem>; upcoming: Array<TimelineItem>; completed: Array<TimelineItem>; coverage: string };

@@ -52,6 +52,7 @@ type uiProject struct {
 	Status         string `json:"status"`
 	Summary        string `json:"summary"`
 	ConversationID string `json:"conversationId,omitempty"`
+	LastActivityAt string `json:"lastActivityAt,omitempty"`
 }
 
 type uiTimelineItem struct {
@@ -252,14 +253,39 @@ func (h *liveHandler) generation(project string) int {
 // progress. The runner lock only says the agent is up, so it cannot tell working from idle.
 const recentActivity = 2 * time.Minute
 
-// sessionActive reports whether the project's own session wrote within recentActivity.
-func (h *liveHandler) sessionActive(project string) bool {
+// projectSessionModTime returns the modification time of the project's latest session file, or zero.
+func (h *liveHandler) projectSessionModTime(project string) time.Time {
 	reader, err := view.NewChatReader(h.vh.Home, filepath.Join(h.vh.Root, project), project, "")
 	if err != nil {
-		return false
+		return time.Time{}
 	}
 	info, err := os.Lstat(reader.Path)
-	return err == nil && info.Mode().IsRegular() && h.now().Sub(info.ModTime()) < recentActivity
+	if err != nil || !info.Mode().IsRegular() {
+		return time.Time{}
+	}
+	return info.ModTime().UTC()
+}
+
+// sessionActive reports whether the project's own session wrote within recentActivity.
+func (h *liveHandler) sessionActive(project string) bool {
+	mod := h.projectSessionModTime(project)
+	return !mod.IsZero() && h.now().Sub(mod) < recentActivity
+}
+
+func (h *liveHandler) projectLastActivity(project string, attention []uiAttention) string {
+	latest := h.projectSessionModTime(project)
+	for _, a := range attention {
+		if a.ProjectID != project || a.At == "" {
+			continue
+		}
+		if t, err := time.Parse(time.RFC3339, a.At); err == nil && t.After(latest) {
+			latest = t.UTC()
+		}
+	}
+	if latest.IsZero() {
+		return ""
+	}
+	return latest.Format(time.RFC3339)
 }
 
 // projectSummary is the one line under a project's name: how many attention items need Jan, then
@@ -336,8 +362,14 @@ func (h *liveHandler) liveProjectsWithAttention(attention []uiAttention) ([]uiPr
 		if waiting[p.ID] > 0 && status != "stopped" {
 			rank = 0
 		}
-		rows = append(rows, row{uiProject{ID: p.ID, Title: p.Name, Status: status,
-			Summary: projectSummary(p.Status == "archived", waiting[p.ID], open, running), ConversationID: p.ID}, rank})
+		rows = append(rows, row{uiProject{
+			ID:             p.ID,
+			Title:          p.Name,
+			Status:         status,
+			Summary:        projectSummary(p.Status == "archived", waiting[p.ID], open, running),
+			ConversationID: p.ID,
+			LastActivityAt: h.projectLastActivity(p.ID, attention),
+		}, rank})
 	}
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].rank != rows[j].rank {
@@ -379,6 +411,7 @@ func (h *liveHandler) liveOneProject(name string, attention []uiAttention, open 
 		Status:         status,
 		Summary:        projectSummary(archived, waiting, open, running),
 		ConversationID: name,
+		LastActivityAt: h.projectLastActivity(name, attention),
 	}
 }
 

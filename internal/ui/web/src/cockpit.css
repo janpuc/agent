@@ -376,3 +376,16 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
 .closed-board-summary { cursor: pointer; font-weight: 600; font-size: var(--text-sm); color: var(--ink); }
 .closed-board a.link { color: var(--ink); font-weight: 500; text-decoration: none; }
 .closed-board a.link:hover { color: var(--accent-text); }
+.today-live-stack { display: grid; gap: 12px; }
+.today-alive { display: grid; gap: 8px; }
+.today-usage-row { padding-top: 8px; border-top: 1px solid var(--line); gap: 8px; }
+.today-activity { display: grid; gap: 8px; }
+.today-activity-list { display: grid; }
+.today-activity-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 8px 4px; border-top: 1px solid var(--line);
+  text-decoration: none; color: inherit; min-height: 44px;
+}
+.today-activity-row:first-child { border-top: 0; }
+.today-activity-row:hover { color: var(--accent-text); }
+.today-activity-name { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }

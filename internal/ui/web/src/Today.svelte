@@ -1,11 +1,41 @@
 <script lang="ts">
-  import { live } from './api';
-  import { attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, timeLabel } from './state';
-  import type { Snapshot, TimelineItem } from './types';
+  import { onMount } from 'svelte';
+  import { answeredByRoom, hostUsage, isAttentionAnswered, live, refreshUsage, rooms, sentByRoom } from './api';
+  import { ageLabel, attentionClass, countLabel, dayLabel, dayTimeLabel, go, href, openDialog, openSource, percentLabel, statusClass, statusLabel, timeLabel, wide, windowLabel } from './state';
+  import type { Pool, Snapshot, TimelineItem } from './types';
   import { needsCount } from './attention';
   let { snapshot, framed = false }: { snapshot: Snapshot; framed?: boolean } = $props();
   let data = $derived(snapshot.today);
   let reviewed = $state(false);
+  onMount(() => { if ($live && $hostUsage === undefined) void refreshUsage(); });
+
+  let workingCount = $derived(snapshot.projects.filter(p => p.status === 'working').length);
+  let waitingCount = $derived(needsCount(snapshot.attention.filter(item =>
+    !(item.kind !== 'ready' && isAttentionAnswered(item.conversationId, item.at, $answeredByRoom, $sentByRoom, $rooms))
+  )));
+  let activeProjects = $derived([...snapshot.projects]
+    .filter(p => p.status !== 'stopped')
+    .sort((a, b) => (b.lastActivityAt ?? '').localeCompare(a.lastActivityAt ?? '') || a.title.localeCompare(b.title)));
+
+  let usageHighlight = $derived.by(() => {
+    const src = $hostUsage;
+    if (!src || !src.pools.length) return undefined;
+    const readAt = src.observedAt || snapshot.observedAt;
+    const nonStale = src.pools.filter(p => !p.stale);
+    const hottest = nonStale.reduce<Pool | undefined>((best, p) => !best || p.usedPercent > best.usedPercent ? p : best, undefined);
+    if (hottest && hottest.usedPercent >= 85) {
+      return { cls: 'block', text: `${hottest.name}: ${windowLabel(hottest.window)} is at ${percentLabel(hottest.usedPercent)} used` };
+    }
+    const stale = src.pools.find(p => p.stale);
+    if (stale) {
+      return { cls: 'wait', text: `${stale.name}: stale, last read ${ageLabel(stale.observedAt ?? '', readAt)}` };
+    }
+    const top = hottest ?? src.pools[0];
+    return {
+      cls: top.usedPercent >= 70 ? 'wait' : 'pass',
+      text: `${top.name}: ${windowLabel(top.window)} is at ${percentLabel(top.usedPercent)} used`,
+    };
+  });
 
   function openItem(item: TimelineItem) {
     const source = snapshot.attention.find(source => source.id === item.sourceId);
@@ -72,9 +102,48 @@
 <!-- Live Today sits in the phone frame, which owns its title and bottom bar. The fixture page keeps
      the change review and coverage panels. -->
 {#if framed}
-  <p class="eyebrow">{dayLabel(snapshot.observedAt)}</p>
-  <p class="muted body-sm mb-2">Schedules across all projects.</p>
-  {@render panels()}
+  <div class="today-live-stack">
+    <p class="eyebrow">{dayLabel(snapshot.observedAt)}</p>
+    {#if $live}
+      <section class="card surface today-alive" aria-labelledby="alive-title">
+        <div class="spread">
+          <h2 id="alive-title" class="h3">System alive</h2>
+          <span class="status pass">Updated at {timeLabel(snapshot.observedAt)}</span>
+        </div>
+        <p class="body-sm num">{workingCount} working, {waitingCount} waiting for you</p>
+        {#if usageHighlight}
+          <div class="spread today-usage-row">
+            <span class={'status ' + usageHighlight.cls}>{usageHighlight.text}</span>
+            <a class="btn quiet sm xs" href={href('usage')}>Usage</a>
+          </div>
+        {:else if $hostUsage === null}
+          <div class="spread today-usage-row">
+            <span class="meta">No subscription usage reported yet.</span>
+            <a class="btn quiet sm xs" href={href('usage')}>Usage</a>
+          </div>
+        {/if}
+      </section>
+      {#if activeProjects.length}
+        <section class="card surface today-activity" aria-labelledby="activity-title">
+          <h2 id="activity-title" class="h3">Latest project activity</h2>
+          <div class="today-activity-list">
+            {#each activeProjects as p (p.id)}
+              <a class="today-activity-row" href={href($wide ? 'board' : 'chat', p.conversationId ?? p.id)}>
+                <span class="today-activity-name">
+                  <span class="label-strong">{p.title}</span>
+                  <span class={'status ' + statusClass[p.status]}>{statusLabel[p.status]}</span>
+                </span>
+                <time class="meta num" datetime={p.lastActivityAt}>{p.lastActivityAt ? dayTimeLabel(p.lastActivityAt, snapshot.observedAt) : 'No recent chat'}</time>
+              </a>
+            {/each}
+          </div>
+        </section>
+      {/if}
+    {:else}
+      <p class="muted body-sm mb-2">Schedules across all projects.</p>
+    {/if}
+    {@render panels()}
+  </div>
 {:else}
 <main class="page-today">
   <div class="today">
