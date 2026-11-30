@@ -45,6 +45,50 @@ function persistSent(all: Record<string, SentItem[]>) {
 
 export const sentByRoom = writable<Record<string, SentItem[]>>(loadStoredSent());
 sentByRoom.subscribe(persistSent);
+
+const ANSWERED_STORAGE_KEY = 'agent-cockpit.answered.v1';
+export type AnsweredRecord = { at: string; actionId: string };
+
+function loadStoredAnswered(): Record<string, AnsweredRecord> {
+  try {
+    const raw = localStorage.getItem(ANSWERED_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, AnsweredRecord> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && typeof v === 'object' && typeof (v as AnsweredRecord).at === 'string' && typeof (v as AnsweredRecord).actionId === 'string') {
+        out[k] = v as AnsweredRecord;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export const answeredByRoom = writable<Record<string, AnsweredRecord>>(loadStoredAnswered());
+answeredByRoom.subscribe(all => {
+  try { localStorage.setItem(ANSWERED_STORAGE_KEY, JSON.stringify(all)); } catch { /* Storage is optional. */ }
+});
+
+export function isAttentionAnswered(
+  conversationId: string,
+  attentionAt: string,
+  answeredMap: Record<string, AnsweredRecord>,
+  sentMap: Record<string, SentItem[]>,
+  roomsMap: Record<string, Room>
+): boolean {
+  const attMs = Date.parse(attentionAt);
+  const afterAtt = (at: string | undefined) => !at || Number.isNaN(attMs) || Number.isNaN(Date.parse(at)) || Date.parse(at) >= attMs - 5_000;
+  const local = answeredMap[conversationId];
+  if (local && afterAtt(local.at)) return true;
+  const sent = sentMap[conversationId];
+  if (sent?.some(s => (s.status === 'queued' || s.status === 'delivered') && afterAtt(s.at))) return true;
+  const receipts = roomsMap[conversationId]?.page.receipts;
+  if (receipts?.some(r => (r.status === 'queued' || r.status === 'delivered') && afterAtt(r.at))) return true;
+  return false;
+}
 export const health = writable<'loading' | 'ready' | 'stale' | 'unavailable'>('loading');
 
 // The project, its own conversation and the task conversation the screens open by default.
@@ -215,6 +259,7 @@ export async function sendChatMessage(conversationId: string, text: string, stee
     }
     upsertSent(conversationId, settled);
     if (response.ok) {
+      answeredByRoom.update(old => ({ ...old, [conversationId]: { at: settled.at, actionId: settled.actionId } }));
       const hasAfter = !!get(rooms)[conversationId]?.after;
       void refreshRoom(conversationId, hasAfter ? 'after' : undefined).catch(() => {});
     }
@@ -237,6 +282,16 @@ export async function ensureAnchor(id: string, messageId: string) {
 async function resnapshot() {
   const initial = await read<Snapshot>('snapshot');
   snapshot.set(initial);
+  const active = new Set(initial.attention.map(a => a.conversationId));
+  answeredByRoom.update(old => {
+    let changed = false;
+    const next: Record<string, AnsweredRecord> = {};
+    for (const [k, v] of Object.entries(old)) {
+      if (active.has(k)) next[k] = v;
+      else changed = true;
+    }
+    return changed ? next : old;
+  });
   return initial;
 }
 

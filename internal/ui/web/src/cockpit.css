@@ -299,6 +299,9 @@ dialog::after {
   border-radius: 99px; background: var(--waiting-dot);
 }
 .decision-note.blocker::before { background: var(--blocked-dot); }
+.decision-note.answered::before { background: var(--working-dot); }
+.attention.answered { opacity: 0.78; }
+.attention.answered::before { background: var(--working-dot); }
 .decision-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .model-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
 .usage-legend { list-style: none; padding: 0; }
