@@ -9,7 +9,8 @@
   import Usage from './Usage.svelte';
   import DecisionNote from './DecisionNote.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
-  import { focus, live, projects, refreshProject, rooms, refreshRoom } from './api';
+  import OutgoingBubbles from './OutgoingBubbles.svelte';
+  import { focus, live, projects, refreshProject, rooms, refreshRoom, sentByRoom } from './api';
   import type { ConversationSource } from './api';
   import { focusPhoneDraft, go, href, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
   import type { Route } from './state';
@@ -66,12 +67,15 @@
       return;
     }
     if (route.messageId || !room || !chatScroller) return;
-    const newestId = roomMessages.at(-1)?.id ?? '';
+    const lastOut = ($sentByRoom[id] ?? []).at(-1);
+    const outKey = lastOut ? `${lastOut.actionId}:${lastOut.status}` : '';
+    const newestId = (roomMessages.at(-1)?.id ?? '') + '|' + outKey;
     const switchedRoom = lastRoomId !== id;
     if (!switchedRoom && lastMessageId === newestId) return;
+    const updatedOutgoing = !switchedRoom && outKey !== lastMessageId.split('|')[1] && !!outKey;
     lastRoomId = id;
     lastMessageId = newestId;
-    if (switchedRoom) {
+    if (switchedRoom || updatedOutgoing) {
       stickToBottom = true;
     } else if (!stickToBottom) {
       return;
@@ -184,7 +188,8 @@
               <div class="crumb">First unread at {timeLabel(message.at)}</div>
             {/if}
             <Message {message} surface="phone" context={page.projectId} conversationId={id}/>
-          {:else}<p class="meta">{$live ? 'No messages yet. Send a message below.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
+          {:else}{#if !($sentByRoom[id]?.length || page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet. Send a message below.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
+          {#if $live}<OutgoingBubbles roomId={id} items={roomMessages} receipts={page.receipts ?? []}/>{/if}
           {#if !$live && page.receipts?.length}
             <div><button class="btn sm" type="button" onclick={() => openDialog('receipts')}>Fixture delivery receipts</button></div>
           {/if}

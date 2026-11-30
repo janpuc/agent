@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { live, rooms, sendChatMessage, sentByRoom } from './api';
-  import { drafts, openDialog, previewReceipts, href, timeLabel } from './state';
+  import { live, sendChatMessage } from './api';
+  import { drafts, openDialog, previewReceipts, href } from './state';
   let { id, title, mode, session, queued = 0, task = true, projectSheet = true, working = false }: {
     id: string; title: string; mode: 'phone' | 'work' | 'side' | 'terminal'; session?: string; queued?: number;
     task?: boolean; projectSheet?: boolean; working?: boolean;
@@ -15,12 +15,6 @@
   let steering = $derived(steer && working);
   let sending = $state(false);
   let draftText = $derived($drafts[id] ?? '');
-  let localSent = $derived($sentByRoom[id] ?? []);
-  // Show any server-known pending queued receipts that are not already in localSent (e.g. after reload).
-  let persistedQueued = $derived.by(() => {
-    const known = new Set(localSent.map(s => s.actionId));
-    return ($rooms[id]?.page.receipts ?? []).filter(r => r.status === 'queued' && !known.has(r.id));
-  });
 
   function preview() {
     previewReceipts.update(old => ({ ...old, [receiptKey]: true }));
@@ -39,49 +33,10 @@
       drafts.update(old => old[id] ? old : { ...old, [id]: text });
     }
   }
-
-  async function retry(actionId: string, text: string, useSteer: boolean) {
-    if (sending) return;
-    sending = true;
-    await sendChatMessage(id, text, useSteer, actionId);
-    sending = false;
-  }
 </script>
 
 {#if $live}
 <footer class="composer">
-  {#if localSent.length || persistedQueued.length}
-    <div class="delivery-list" role="status" aria-live="polite">
-      {#each persistedQueued as r (r.id)}
-        <div class="delivery-row">
-          <span class="status wait">Queued</span>
-          <span class="meta truncate">{r.steer ? 'Steer message waiting for agent' : 'Message waiting for agent'}</span>
-          {#if r.at}<time class="meta" datetime={r.at}>{timeLabel(r.at)}</time>{/if}
-        </div>
-      {/each}
-      {#each localSent.slice(-3) as item (item.actionId)}
-        <div class="delivery-row">
-          {#if item.status === 'sending'}
-            <span class="status">Sending</span>
-          {:else if item.status === 'queued'}
-            <span class="status wait">Queued</span>
-          {:else if item.status === 'delivered'}
-            <span class="status pass">Delivered</span>
-          {:else if item.status === 'uncertain'}
-            <span class="status block">Uncertain</span>
-          {:else}
-            <span class="status block">Failed</span>
-          {/if}
-          <span class="meta truncate" title={item.reason || item.text}>
-            {#if item.reason}{item.reason}{:else if item.status === 'delivered'}{item.steer ? 'Steer delivered to agent' : 'Delivered to agent'}{:else if item.status === 'queued'}{item.steer ? 'Queued to steer' : 'Queued for agent'}{:else}{item.text}{/if}
-          </span>
-          {#if item.status === 'failed' && item.retryable}
-            <button type="button" class="btn quiet sm xs" disabled={sending} onclick={() => retry(item.actionId, item.text, item.steer)}>Retry</button>
-          {/if}
-        </div>
-      {/each}
-    </div>
-  {/if}
   <!-- On phone the chat header already names the target, so the draft and its buttons share one row. -->
   {#if mode !== 'phone'}
     <div class="composer-meta">

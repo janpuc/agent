@@ -7,7 +7,44 @@ type Room = { page: Messages; items: Message[]; before?: string; after?: string 
 export const snapshot = writable<Snapshot>();
 export const projects = writable<Record<string, ProjectDetail>>({});
 export const rooms = writable<Record<string, Room>>({});
-export const sentByRoom = writable<Record<string, SentItem[]>>({});
+const SENT_STORAGE_KEY = 'agent-cockpit.sent.v1';
+
+function loadStoredSent(): Record<string, SentItem[]> {
+  try {
+    const raw = localStorage.getItem(SENT_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return {};
+    const out: Record<string, SentItem[]> = {};
+    for (const [roomId, list] of Object.entries(parsed)) {
+      if (!Array.isArray(list)) continue;
+      const valid = list.filter((x): x is SentItem =>
+        !!x && typeof x === 'object' &&
+        typeof (x as SentItem).actionId === 'string' &&
+        typeof (x as SentItem).text === 'string' &&
+        typeof (x as SentItem).status === 'string' &&
+        typeof (x as SentItem).at === 'string'
+      ).map(x => x.status === 'sending' ? { ...x, status: 'uncertain' as const, reason: 'Reloaded before the send finished. Check the chat before sending again.' } : x);
+      if (valid.length) out[roomId] = valid.slice(-10);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+function persistSent(all: Record<string, SentItem[]>) {
+  try {
+    const compact: Record<string, SentItem[]> = {};
+    for (const [roomId, list] of Object.entries(all)) {
+      if (list.length) compact[roomId] = list.slice(-10);
+    }
+    localStorage.setItem(SENT_STORAGE_KEY, JSON.stringify(compact));
+  } catch { /* Storage is optional. */ }
+}
+
+export const sentByRoom = writable<Record<string, SentItem[]>>(loadStoredSent());
+sentByRoom.subscribe(persistSent);
 export const health = writable<'loading' | 'ready' | 'stale' | 'unavailable'>('loading');
 
 // The project, its own conversation and the task conversation the screens open by default.
@@ -135,6 +172,19 @@ function upsertSent(roomId: string, item: SentItem) {
   });
 }
 
+export function discardSent(roomId: string, actionId: string) {
+  sentByRoom.update(all => {
+    const list = all[roomId];
+    if (!list?.length) return all;
+    const next = list.filter(x => x.actionId !== actionId);
+    if (next.length === list.length) return all;
+    const copy = { ...all };
+    if (next.length) copy[roomId] = next;
+    else delete copy[roomId];
+    return copy;
+  });
+}
+
 export async function sendChatMessage(conversationId: string, text: string, steer: boolean, reuseActionId?: string): Promise<SentItem> {
   const trimmed = text.trim();
   const actionId = reuseActionId ?? newActionId();
@@ -170,7 +220,7 @@ export async function sendChatMessage(conversationId: string, text: string, stee
     }
     return settled;
   } catch {
-    const failed: SentItem = { ...pending, status: 'failed', reason: 'Connection failed. Retry uses the same action id.', retryable: true };
+    const failed: SentItem = { ...pending, status: 'failed', reason: 'Could not send. Tap Retry to try again without duplicates.', retryable: true };
     upsertSent(conversationId, failed);
     return failed;
   }

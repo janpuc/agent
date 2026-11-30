@@ -1,8 +1,9 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { focus, live, refreshRoom, rooms } from './api';
+  import { focus, live, refreshRoom, rooms, sentByRoom } from './api';
   import Composer from './Composer.svelte';
   import ConversationStatus from './ConversationStatus.svelte';
+  import OutgoingBubbles from './OutgoingBubbles.svelte';
   import type { ConversationSource } from './api';
   import Message from './Message.svelte';
   import Diff from './Diff.svelte';
@@ -81,9 +82,10 @@
     if (route.messageId || !last) return;
     const switchedRoom = paneRoom[pane] !== roomId;
     if (!switchedRoom && paneLast[pane] === last) return;
+    const addedOutgoing = !switchedRoom && last.split('|')[1] !== paneLast[pane].split('|')[1] && !!last.split('|')[1];
     paneRoom[pane] = roomId;
     paneLast[pane] = last;
-    if (switchedRoom) {
+    if (switchedRoom || addedOutgoing) {
       paneStick[pane] = true;
     } else if (!paneStick[pane]) {
       return;
@@ -94,8 +96,12 @@
       }
     });
   }
-  $effect(() => { toNewest('main', shownView && !page && !route.view.startsWith('review'), projectId, mainScroller, main?.items.at(-1)?.id); });
-  $effect(() => { toNewest('aside', shownView && route.view === 'parallel', taskId, asideScroller, aside?.items.at(-1)?.id); });
+  function outKey(roomId: string): string {
+    const lastOut = ($sentByRoom[roomId] ?? []).at(-1);
+    return lastOut ? `${lastOut.actionId}:${lastOut.status}` : '';
+  }
+  $effect(() => { toNewest('main', shownView && !page && !route.view.startsWith('review'), projectId, mainScroller, (main?.items.at(-1)?.id ?? '') + '|' + outKey(projectId)); });
+  $effect(() => { toNewest('aside', shownView && route.view === 'parallel', taskId, asideScroller, (aside?.items.at(-1)?.id ?? '') + '|' + outKey(taskId)); });
 </script>
 
 {#snippet more(pane: 'main' | 'aside', roomId: string, scroller: HTMLDivElement | undefined)}
@@ -186,7 +192,8 @@
         </div>
         {#each main?.items ?? [] as message (message.id)}
           <Message {message} surface="work" conversationId={projectId}/>
-        {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
+        {:else}{#if !($sentByRoom[projectId]?.length || main?.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
+        {#if $live}<OutgoingBubbles roomId={projectId} items={main?.items ?? []} receipts={main?.page.receipts ?? []}/>{/if}
       </div>
       {#if $live}<DecisionNote {snapshot} conversationId={projectId}/>{/if}
       <Composer id={projectId} title={project.project.title} mode="work" working={main?.page.status === 'working'}/>
@@ -225,7 +232,8 @@
             {#if $live && aside.before}<div>{@render more('aside', taskId, asideScroller)}</div>{/if}
             {#each asideItems as message (message.id)}
               <Message {message} surface="side" conversationId={taskId}/>
-            {:else}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/each}
+            {:else}{#if !($sentByRoom[taskId]?.length || aside.page.receipts?.some(r => r.status === 'queued'))}<p class="meta">{$live ? 'No messages yet.' : 'No messages yet. You can write a local draft below.'}</p>{/if}{/each}
+            {#if $live}<OutgoingBubbles roomId={taskId} items={asideItems} receipts={aside.page.receipts ?? []}/>{/if}
           {:else}
             <h2 id="side-title">Task chat</h2>
             <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>

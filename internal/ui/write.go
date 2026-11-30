@@ -190,7 +190,7 @@ func auditCodeForOps(err error) string {
 // Raw error strings from below ops never leave the server.
 func safeErrorForCode(code ops.Code, receipt ops.Receipt) (int, string) {
 	if queued, ok := receipt.Fields["queued"].(bool); ok && queued {
-		return http.StatusAccepted, "Message was queued, but starting the stopped agent failed."
+		return http.StatusAccepted, "Saved in the queue, but the agent did not start yet. It will read this once it starts."
 	}
 	switch code {
 	case ops.CodeUsage, ops.CodeInvalid:
