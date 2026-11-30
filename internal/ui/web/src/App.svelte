@@ -3,7 +3,7 @@
   import { get } from 'svelte/store';
   import { ensureAnchor, fixtureFocus, focus, health, live, projects, refreshProject, refreshRoom, rooms, snapshot, startFeed } from './api';
   import type { ConversationSource, Focus } from './api';
-  import { closeDialogsOnNavigation, go, href, nextTheme, openDialog, readRoute, route, theme, themeLabel, timeLabel, toggleTheme, updateReady, wide } from './state';
+  import { closeDialogsOnNavigation, go, href, nextTheme, openDialog, readRoute, recordNavigation, route, theme, themeLabel, timeLabel, toggleTheme, updateReady, wide } from './state';
   import type { View } from './state';
   import Icon from './Icon.svelte';
   import Mark from './Mark.svelte';
@@ -147,6 +147,7 @@
     closeDialogsOnNavigation();
     const wanted = readRoute();
     const prev = get(route);
+    recordNavigation(prev, wanted);
     route.set(wanted);
     if (wanted.view === 'review' || wanted.view === 'parallel') {
       previous = wanted.view;

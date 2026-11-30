@@ -28,6 +28,43 @@ export function go(view: View, conversationId?: string, messageId?: string) {
   location.hash = href(view, conversationId, messageId);
 }
 export const returnAttention = writable<string>();
+export type BackLink = { label: string; href: string };
+const defaultBack: BackLink = { label: 'Needs you', href: '#needs' };
+let backTrail: BackLink[] = [];
+export const backLink = writable<BackLink>(defaultBack);
+
+function linkForRoute(r: Route): BackLink | undefined {
+  if (r.view === 'projects') return { label: 'Projects', href: href('projects') };
+  if (r.view === 'needs') return { label: 'Needs you', href: href('needs') };
+  if (r.view === 'today') return { label: 'Today', href: href('today') };
+  if (r.view === 'usage') return { label: 'Usage', href: href('usage') };
+  if (r.view === 'chat' && r.conversationId) {
+    const label = r.conversationId.includes('__') ? r.conversationId.slice(r.conversationId.lastIndexOf('__') + 2) : r.conversationId;
+    return { label, href: href('chat', r.conversationId) };
+  }
+  return undefined;
+}
+
+export function recordNavigation(prev: Route, next: Route) {
+  if ((pages as readonly string[]).includes(next.view)) {
+    backTrail = [];
+    backLink.set(defaultBack);
+    return;
+  }
+  if (next.view !== 'chat') return;
+  if (prev.view === next.view && prev.conversationId === next.conversationId) return;
+  const nextHref = href('chat', next.conversationId);
+  if (backTrail.length && backTrail[backTrail.length - 1].href === nextHref) {
+    backTrail = backTrail.slice(0, -1);
+    backLink.set(backTrail[backTrail.length - 1] ?? defaultBack);
+    return;
+  }
+  const origin = linkForRoute(prev);
+  if (origin && origin.href !== nextHref) {
+    backTrail = [...backTrail.slice(-5), origin];
+    backLink.set(origin);
+  }
+}
 // Breakpoints, one consistent scheme for every live screen:
 // - under 700 px (phones): the phone shell, full bleed, with the bottom tab bar
 // - 700 to 1049 px (iPad portrait, zoomed or narrow Mac windows): the workspace rail beside a

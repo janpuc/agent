@@ -13,7 +13,7 @@
   import { answeredByRoom, focus, isAttentionAnswered, live, projects, refreshProject, rooms, refreshRoom, sentByRoom } from './api';
   import type { ConversationSource } from './api';
   import { needsCount } from './attention';
-  import { focusPhoneDraft, go, href, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
+  import { backLink, focusPhoneDraft, go, href, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
   import type { Route } from './state';
   import type { Snapshot } from './types';
 
@@ -164,7 +164,7 @@
         {@const taskId = 'taskId' in page.identity ? page.identity.taskId : ''}
         <header class="phone-top">
           <div class="spread">
-            <a class="btn quiet sm bleed-l" href={href($live && !isTask ? 'projects' : 'needs')}><Icon name="back"/>{$live && !isTask ? 'Projects' : 'Needs you'}</a>
+            <a class="btn quiet sm bleed-l" href={$live ? $backLink.href : href('needs')}><Icon name="back"/>{$live ? $backLink.label : 'Needs you'}</a>
             <div class="row row-tight">
               {#if $live}<button class="btn quiet sm" type="button" onclick={() => void openProjectInfo(page.projectId)}>Project</button>{/if}
               <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
