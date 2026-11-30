@@ -160,6 +160,7 @@ dialog:focus-visible { outline: none; }
 @media (max-width: 699px), (pointer: coarse) {
   .phone-dialog summary { min-height: 44px; padding-block: 10px; }
   .phone-dialog .closed-task { min-height: 44px; }
+  .composer-grow::after,
   .composer-tray textarea { min-height: 44px; }
   dialog input:is([type="search"], [type="text"]) { min-height: 44px; }
 }

@@ -45,15 +45,17 @@
   {/if}
   <div class="composer-tray" class:inline={mode === 'phone'}>
     <label class="sr-only" for={'draft-' + mode}>Message for {targetLabel}</label>
-    <textarea id={'draft-' + mode} rows={Math.min(6, Math.max(1, draftText.split('\n').length))} placeholder={steering ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
-      const text = e.currentTarget.value;
-      drafts.update(old => ({ ...old, [id]: text }));
-    }} onkeydown={e => {
-      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'Enter' && !e.isComposing) {
-        e.preventDefault();
-        void submit();
-      }
-    }}></textarea>
+    <div class="composer-grow" data-value={draftText + ' '}>
+      <textarea id={'draft-' + mode} rows={1} placeholder={steering ? 'Steer the running turn' : 'Message ' + targetLabel} value={draftText} oninput={e => {
+        const text = e.currentTarget.value;
+        drafts.update(old => ({ ...old, [id]: text }));
+      }} onkeydown={e => {
+        if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key === 'Enter' && !e.isComposing) {
+          e.preventDefault();
+          void submit();
+        }
+      }}></textarea>
+    </div>
     <div class="composer-bar">
       <div class="composer-tools">
         {#if working}

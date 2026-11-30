@@ -841,18 +841,37 @@ button.attention:enabled:hover, a.attention:hover {
   border-color: var(--line-focus);
   box-shadow: 0 0 0 3px var(--accent-ring);
 }
+.composer-grow {
+  display: grid;
+  min-width: 0;
+}
+.composer-grow::after {
+  content: attr(data-value) " ";
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  visibility: hidden;
+  pointer-events: none;
+  overflow: hidden;
+}
+.composer-grow::after,
 .composer-tray textarea {
+  grid-area: 1 / 1 / 2 / 2;
   display: block;
   width: 100%;
   border: 0;
   background: transparent;
   padding: 2px;
+  font: inherit;
   font-size: 0.90625rem;
   line-height: 1.45;
   min-height: 2.15rem;
-  height: 2.15rem;
-  max-height: 9.5rem;
+  max-height: 33dvh;
+  max-height: calc(var(--vvh, 100dvh) / 3);
+}
+.composer-tray textarea {
+  height: 100%;
   overflow-y: auto;
+  overscroll-behavior: contain;
   resize: none;
   color: var(--ink);
 }
