@@ -239,8 +239,15 @@
             <ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/>
           {/if}
         </div>
-        {#if aside && $live}<DecisionNote {snapshot} conversationId={taskId}/>{/if}
-        {#if aside}<Composer id={taskId} title={aside.page.title} mode="side" working={aside.page.status === 'working'}/>{/if}
+        {#if aside && $live && aside.page.status !== 'closed'}<DecisionNote {snapshot} conversationId={taskId}/>{/if}
+        {#if aside && $live && aside.page.status === 'closed'}
+          <footer class="closed-bar" role="status">
+            <span class="meta">This task is closed.</span>
+            <a class="btn quiet sm xs" href={href('board', aside.page.projectId)}>Open project chat</a>
+          </footer>
+        {:else if aside}
+          <Composer id={taskId} title={aside.page.title} mode="side" working={aside.page.status === 'working'}/>
+        {/if}
       </section>
       <section class="context-body stack" hidden={route.view !== 'board'} aria-labelledby="board-title">
         <Board {project}/>

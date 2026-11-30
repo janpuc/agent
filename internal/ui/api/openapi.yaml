@@ -625,6 +625,7 @@ components:
       - stopped
       - unknown
       - closing
+      - closed
     AttentionKind:
       type: string
       enum:

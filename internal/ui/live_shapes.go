@@ -556,7 +556,7 @@ func taskStatus(column string, running, closeReady bool) string {
 	case "closing":
 		return "closing"
 	case "closed":
-		return "stopped"
+		return "closed"
 	default:
 		if !running {
 			return "idle"
@@ -631,7 +631,7 @@ func (h *liveHandler) liveOneTask(project, taskID string) (title, status string,
 	}
 	title = clipTitle(taskTitle(t.ID, t.Title), 160)
 	if t.Status == "closed" {
-		return title, "stopped", true
+		return title, "closed", true
 	}
 	id := conversationID(project, t.ID)
 	waiting, deciding := false, false

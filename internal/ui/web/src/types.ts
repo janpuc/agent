@@ -1,5 +1,5 @@
 // Read model and live write types from ../api/openapi.yaml. Timestamps are UTC RFC 3339.
-export type Status = "working" | "idle" | "waiting" | "blocked" | "stopped" | "unknown" | "closing";
+export type Status = "working" | "idle" | "waiting" | "blocked" | "stopped" | "unknown" | "closing" | "closed";
 export type AttentionKind = "blocker" | "decision" | "ready";
 export type Capabilities = { read: boolean; write: boolean; terminalSnapshot: boolean; terminalControl: boolean };
 export type Project = { id: string; title: string; status: Status; summary: string; conversationId?: string };

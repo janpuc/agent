@@ -194,8 +194,15 @@
             <div><button class="btn sm" type="button" onclick={() => openDialog('receipts')}>Fixture delivery receipts</button></div>
           {/if}
         </div>
-        {#if $live}<DecisionNote {snapshot} conversationId={id}/>{/if}
-        <Composer {id} title={page.title} mode="phone" task={isTask} working={page.status === 'working'} projectSheet={$live || page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
+        {#if $live && page.status !== 'closed'}<DecisionNote {snapshot} conversationId={id}/>{/if}
+        {#if $live && page.status === 'closed'}
+          <footer class="closed-bar" role="status">
+            <span class="meta">This task is closed.</span>
+            <a class="btn quiet sm xs" href={href('chat', page.projectId)}>Open project chat</a>
+          </footer>
+        {:else}
+          <Composer {id} title={page.title} mode="phone" task={isTask} working={page.status === 'working'} projectSheet={$live || page.projectId === $focus.project} queued={page.receipts?.filter(receipt => receipt.status === 'queued').length}/>
+        {/if}
       {:else}
         <header class="phone-top bar"><h1 id="chat-title">Conversation</h1><a class="btn sm" href={href('needs')}>Needs you</a></header>
         <div class="phone-scroll"><ConversationStatus {source} loaded={false} exact={!!route.messageId} retry={retrySource}/></div>

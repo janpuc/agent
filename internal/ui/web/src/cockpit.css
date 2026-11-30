@@ -45,6 +45,11 @@
 .tool-card .tool-chevron:has(.icon) { display: inline-flex; width: 14px; min-width: 14px; height: 14px; }
 .message[id]:focus, #diff-title:focus { outline: 2px solid var(--line-focus); outline-offset: 2px; }
 .composer { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.closed-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 12px 16px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line); background: var(--bg-surface);
+}
 .composer-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .composer-meta > .meta { min-width: 0; }
 .composer-meta .btn { flex-shrink: 0; white-space: nowrap; }
@@ -195,7 +200,7 @@ dialog::after {
   border: 0; border-radius: 0; box-shadow: none;
   height: 100%; min-height: 0;
 }
-.device-stage:not(.framed) :is(.phone-top, .phone-nav, .composer, .phone-scroll) { padding-inline: max(16px, calc((100% - 720px) / 2)); }
+.device-stage:not(.framed) :is(.phone-top, .phone-nav, .composer, .closed-bar, .phone-scroll) { padding-inline: max(16px, calc((100% - 720px) / 2)); }
 .device-stage:not(.framed) .decision-note { margin-inline: max(16px, calc((100% - 720px) / 2)); }
 .phone-column { max-width: 720px; margin-inline: auto; }
 :is(.phone-column, .page-body) > .attention + .attention { margin-top: 10px; }
