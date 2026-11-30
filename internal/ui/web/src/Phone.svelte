@@ -162,7 +162,7 @@
         {@const project = snapshot.projects.find(p => p.id === page.projectId)}
         {@const isTask = 'taskId' in page.identity}
         {@const taskId = 'taskId' in page.identity ? page.identity.taskId : ''}
-        <header class="phone-top">
+        <header class="phone-top chat-top">
           <div class="spread">
             <a class="btn quiet sm bleed-l" href={$live ? $backLink.href : href('needs')}><Icon name="back"/>{$live ? $backLink.label : 'Needs you'}</a>
             <div class="row row-tight">
@@ -170,9 +170,8 @@
               <button class="btn quiet sm" type="button" onclick={() => openDialog('search')}>Search</button>
             </div>
           </div>
-          <div class="spread spread-end">
-            <div class="chat-heading"><p class="eyebrow">{project?.title} / {isTask ? 'Task' : 'Project'}</p><h1 id="chat-title">{isTask && $live ? taskId : page.title}</h1>
-              {#if isTask && $live && page.title !== taskId}<p class="muted body-sm clamp-2" title={page.title}>{page.title}</p>{/if}</div>
+          <div class="spread chat-title-row">
+            <h1 id="chat-title" class="truncate" title={page.title}>{isTask && $live ? taskId : page.title}</h1>
             <span class={'status ' + statusClass[page.status]}>{statusLabel[page.status]}</span>
           </div>
         </header>

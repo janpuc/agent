@@ -62,6 +62,7 @@
       </svg>
       <span class="filechip"><span>{message.attachment.name}</span><span class="muted">fixture</span></span>
     {/if}
+    {#if message.at}<time class="meta user-time" datetime={message.at}>{timeLabel(message.at)}</time>{/if}
   </article>
 {:else if message.role === 'system' && message.heading}
   <details class="message card system-turn" id={anchor} tabindex="-1">

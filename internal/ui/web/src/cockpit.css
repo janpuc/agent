@@ -313,6 +313,11 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
 .decision-text { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .model-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 22ch; }
 .usage-legend { list-style: none; padding: 0; }
+.phone-top.chat-top { padding-block: 0 6px; gap: 2px; }
+.chat-title-row { gap: 8px; min-width: 0; }
+.chat-title-row h1 { font-size: 1.0625rem; line-height: 1.25; }
+.chat-title-row .status { flex: none; }
+.user-time { display: block; text-align: end; margin-top: 4px; font-size: var(--text-xs); }
 .phone-top .btn[aria-current="page"] { color: var(--accent-text); background: var(--accent-soft); border-color: transparent; }
 .nav-icon-wrap { position: relative; display: inline-flex; align-items: center; justify-content: center; }
 .nav-badge { position: absolute; top: -6px; right: -14px; min-width: 17px; height: 17px; padding: 0 4px; font-size: 10.5px; line-height: 17px; text-align: center; }
