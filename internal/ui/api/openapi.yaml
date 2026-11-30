@@ -476,6 +476,44 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+  /search:
+    get:
+      operationId: search
+      description: Read-only bounded search across the recent tail of registered project chats and open or closed task chats on this host. Redacted with RedactText, hit-capped at 20, and bounded by a per-request time budget.
+      parameters:
+      - name: q
+        in: query
+        description: Case-insensitive search query (2 to 120 characters, no control characters).
+        required: true
+        schema:
+          type: string
+          minLength: 2
+          maxLength: 120
+      responses:
+        '200':
+          description: Bounded search hits sorted newest first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          description: Invalid or over-long query
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: Not authorized by host/origin gate
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '405':
+          description: Method not allowed (GET only)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /events:
     get:
       operationId: events
@@ -668,6 +706,9 @@ components:
         conversationId:
           type: string
           pattern: ^[A-Za-z0-9_-]{1,64}$
+        lastActivityAt:
+          type: string
+          format: date-time
     Attention:
       type: object
       required:
@@ -1313,6 +1354,53 @@ components:
           type: string
         afterCursor:
           type: string
+    SearchHit:
+      type: object
+      required:
+      - conversationId
+      - projectId
+      - label
+      - messageId
+      - at
+      - snippet
+      properties:
+        conversationId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        projectId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        taskId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        label:
+          type: string
+        messageId:
+          type: string
+          pattern: ^[A-Za-z0-9_-]{1,64}$
+        at:
+          type: string
+          format: date-time
+        heading:
+          type: string
+        snippet:
+          type: string
+    SearchResponse:
+      type: object
+      required:
+      - query
+      - hits
+      - partial
+      properties:
+        query:
+          type: string
+        hits:
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/SearchHit'
+        partial:
+          type: boolean
     EventHint:
       type: object
       required:

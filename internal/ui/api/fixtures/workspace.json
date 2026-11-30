@@ -16,21 +16,24 @@
         "title": "Workbench",
         "status": "working",
         "summary": "2 open tasks, 1 decision",
-        "conversationId": "wb-main"
+        "conversationId": "wb-main",
+        "lastActivityAt": "2026-11-28T10:21:00Z"
       },
       {
         "id": "field-notes",
         "title": "Field Notes",
         "status": "blocked",
         "summary": "1 blocked build waiting for the Mac",
-        "conversationId": "fn-ios"
+        "conversationId": "fn-ios",
+        "lastActivityAt": "2026-11-28T09:06:00Z"
       },
       {
         "id": "scratch",
         "title": "Scratch",
         "status": "idle",
         "summary": "No open tasks. Capture a thought to give it its own thread.",
-        "conversationId": "scratch-empty"
+        "conversationId": "scratch-empty",
+        "lastActivityAt": "2026-11-27T18:10:00Z"
       }
     ],
     "attention": [

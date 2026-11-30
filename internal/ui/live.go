@@ -47,6 +47,7 @@ type liveHandler struct {
 	sseHeartbeat    time.Duration // for tests, 0 means default 15s
 	sseWriteTimeout time.Duration // for tests, 0 means default 5s
 	sseWatch        time.Duration // for tests, 0 means default 2s
+	searchBudget    time.Duration // for tests, 0 means defaultSearchBudget
 	streams         chan struct{}
 	watches         watchCache
 }
@@ -269,6 +270,13 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.serveLiveToday(w, r)
+	case r.URL.Path == "/api/v1/search":
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+			return
+		}
+		h.serveLiveSearch(w, r)
 	default:
 		writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
 	}

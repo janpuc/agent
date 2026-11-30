@@ -1,5 +1,5 @@
 import { derived, get, writable } from 'svelte/store';
-import type { ChatWriteResponse, EventHint, HostUsage, Message, Messages, ProjectDetail, SentItem, Snapshot } from './types';
+import type { ChatWriteResponse, EventHint, HostUsage, Message, Messages, ProjectDetail, SearchResponse, SentItem, Snapshot } from './types';
 
 export type ConversationSource = 'loading' | 'ready' | 'unavailable' | 'missing-turn';
 
@@ -151,6 +151,16 @@ export function refreshProject(id: string) {
   return read<ProjectDetail>('projects/' + encodeURIComponent(id)).then(project => {
     projects.update(old => ({ ...old, [id]: project }));
   });
+}
+
+export async function searchConversations(query: string, signal?: AbortSignal): Promise<SearchResponse> {
+  const response = await fetch('/api/v1/search?' + new URLSearchParams({ q: query }), {
+    cache: 'no-store',
+    redirect: 'error',
+    signal,
+  });
+  await handleResponse(response);
+  return response.json() as Promise<SearchResponse>;
 }
 
 function reconcileSent(roomId: string, page: Messages) {

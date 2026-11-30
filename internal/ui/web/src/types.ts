@@ -41,3 +41,18 @@ export type SentItem = {
   at: string;
   retryable?: boolean;
 };
+export type SearchHit = {
+  conversationId: string;
+  projectId: string;
+  taskId?: string;
+  label: string;
+  messageId: string;
+  at: string;
+  heading?: string;
+  snippet: string;
+};
+export type SearchResponse = {
+  query: string;
+  hits: Array<SearchHit>;
+  partial: boolean;
+};

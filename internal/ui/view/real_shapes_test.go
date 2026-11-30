@@ -611,3 +611,38 @@ func TestConcurrentReadsDuringAtomicWrites(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestRealShapeSearchTailBounds(t *testing.T) {
+	home := t.TempDir()
+	proj := filepath.Join(home, "Development", "alpha")
+	os.MkdirAll(filepath.Join(proj, ".agent"), 0o755)
+	os.WriteFile(filepath.Join(proj, ".agent", "generation"), []byte("1\n"), 0o644)
+	sdir := runner.SessionDir(home, proj)
+	os.MkdirAll(sdir, 0o755)
+	sessPath := filepath.Join(sdir, "2026-11-30_alpha-1.jsonl")
+
+	var lines []string
+	// Old line beyond tail cap
+	lines = append(lines, `{"type":"message","id":"old-hit","timestamp":"2026-11-01T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"tailneedle ancient archive entry"}]}}`)
+	// Pad > 4 KiB of filler turns
+	filler := strings.Repeat("padding ", 60)
+	for i := 0; i < 16; i++ {
+		lines = append(lines, fmt.Sprintf(`{"type":"message","id":"f%d","timestamp":"2026-11-29T00:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}`, i, filler))
+	}
+	// Recent line inside tail cap + toolResult (must be ignored)
+	lines = append(lines, `{"type":"message","id":"tr1","timestamp":"2026-11-30T08:00:00Z","message":{"role":"toolResult","toolName":"bash","content":"tailneedle in tool result"}}`)
+	lines = append(lines, `{"type":"message","id":"new-hit","timestamp":"2026-11-30T09:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"tailneedle recent turn"}]}}`)
+	os.WriteFile(sessPath, []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+
+	reader, err := NewChatReader(home, proj, "alpha", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := reader.SearchTail("tailneedle", 2048, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].ID != "new-hit" {
+		t.Fatalf("SearchTail(2048) = %+v, want only new-hit", got)
+	}
+}

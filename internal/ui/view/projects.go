@@ -153,6 +153,41 @@ func ListTasks(h Host, projectName string) ([]TaskSummary, error) {
 	return tasks, nil
 }
 
+// ListTaskIDs returns valid task directory names under a project without reading
+// BRIEF.md, meta.json, or run.lock files.
+func ListTaskIDs(h Host, projectName string) ([]string, error) {
+	if !registry.ValidName(projectName) {
+		return nil, fmt.Errorf("invalid project name %q", projectName)
+	}
+	folder := filepath.Join(h.Root, projectName)
+	projDir, err := openPinnedDir(folder, true)
+	if err != nil {
+		return nil, err
+	}
+	defer projDir.Close()
+	tasksDir, err := projDir.openDir("tasks", false)
+	if err != nil {
+		return nil, err
+	}
+	defer tasksDir.Close()
+	entries, err := tasksDir.readDir(false)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		id := entry.Name()
+		if !workspace.ValidTicket(id) && !workspace.ValidSlug(id) {
+			continue
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
 // ReadTaskSummary reads one task's summary without scanning every other task in the project.
 func ReadTaskSummary(h Host, projectName, taskID string) (TaskSummary, bool) {
 	if !registry.ValidName(projectName) {

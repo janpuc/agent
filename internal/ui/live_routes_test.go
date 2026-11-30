@@ -191,3 +191,130 @@ func TestLiveEndpointsMaskPlainCredentials(t *testing.T) {
 		t.Fatalf("the pending approval was not projected: %s", w.Body.String())
 	}
 }
+
+func TestLiveSearchRealShapeProjectsOpenAndClosedTasksRedactedAndBounded(t *testing.T) {
+	h, root := liveFixture(t)
+	writeSess := func(dir, name string, lines []string) {
+		sdir := runner.SessionDir(h.home, dir)
+		os.MkdirAll(sdir, 0o755)
+		os.WriteFile(filepath.Join(sdir, name), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+	}
+	// Local project chat
+	atlasDir := filepath.Join(root, "atlas")
+	os.MkdirAll(filepath.Join(atlasDir, ".agent"), 0o755)
+	os.WriteFile(filepath.Join(atlasDir, ".agent/generation"), []byte("1\n"), 0o644)
+	writeSess(atlasDir, "2026-11-30_atlas-1.jsonl", []string{
+		`{"type":"message","id":"p1","timestamp":"2026-11-30T08:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Project checkup: walcheck passed with X-API-Key: topsecretval123"}]}}`,
+		`{"type":"message","id":"p-tr","timestamp":"2026-11-30T08:01:00Z","message":{"role":"toolResult","toolName":"bash","content":"walcheck HIDDEN_TOOL_RESULT"}}`,
+	})
+	// Local open task
+	writeSess(filepath.Join(atlasDir, "tasks/fix-it"), "2026-11-30_atlas-task-fix-it.jsonl", []string{
+		`{"type":"message","id":"t1","timestamp":"2026-11-30T09:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Open task walcheck verified cleanly."}]}}`,
+	})
+	// Local closed task
+	closedDir := filepath.Join(atlasDir, "tasks/old-done")
+	os.MkdirAll(closedDir, 0o755)
+	os.MkdirAll(filepath.Join(atlasDir, ".agent/tasks/old-done"), 0o755)
+	os.WriteFile(filepath.Join(closedDir, "BRIEF.md"), []byte("---\nid: old-done\nstatus: closed\n---\nOld task\n"), 0o644)
+	os.WriteFile(filepath.Join(atlasDir, ".agent/tasks/old-done/meta.json"), []byte(`{"id":"old-done","status":"closed"}`), 0o644)
+	writeSess(closedDir, "2026-11-20_atlas-task-old-done.jsonl", []string{
+		`{"type":"message","id":"c1","timestamp":"2026-11-20T10:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Closed task walcheck archived."}]}}`,
+	})
+	// Remote project (must never be searched)
+	remoteDir := filepath.Join(root, "remote")
+	os.MkdirAll(filepath.Join(remoteDir, ".agent"), 0o755)
+	os.WriteFile(filepath.Join(remoteDir, ".agent/generation"), []byte("1\n"), 0o644)
+	writeSess(remoteDir, "2026-11-30_remote-1.jsonl", []string{
+		`{"type":"message","id":"r1","timestamp":"2026-11-30T11:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Remote walcheck secret leak"}]}}`,
+	})
+
+	w := doLiveRequest(t, h, "GET", "/api/v1/search?q=walcheck", "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("search answered %d %s", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	for _, leak := range []string{"topsecretval123", "HIDDEN_TOOL_RESULT", "remote", ".jsonl", root, h.home} {
+		if strings.Contains(body, leak) {
+			t.Errorf("search response leaked %q: %s", leak, body)
+		}
+	}
+	var resp uiSearchResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Partial {
+		t.Errorf("unexpected partial=true on tiny fixture")
+	}
+	if len(resp.Hits) != 3 {
+		t.Fatalf("expected 3 hits (project, open task, closed task), got %d: %+v", len(resp.Hits), resp.Hits)
+	}
+	labels := map[string]string{}
+	for _, hit := range resp.Hits {
+		labels[hit.Label] = hit.MessageID
+		if hit.At == "" || hit.ConversationID == "" {
+			t.Errorf("hit missing timestamp or conversationId: %+v", hit)
+		}
+	}
+	if labels["atlas"] != "p1" || labels["atlas / fix-it"] != "t1" || labels["atlas / old-done"] != "c1" {
+		t.Errorf("unexpected hit labels/messageIds: %+v", labels)
+	}
+
+	// Searching for a redacted secret must return 0 hits (no oracle).
+	ws := doLiveRequest(t, h, "GET", "/api/v1/search?q=topsecretval123", "")
+	if ws.Code != http.StatusOK {
+		t.Fatalf("secret search status %d", ws.Code)
+	}
+	var secResp uiSearchResponse
+	if err := json.Unmarshal(ws.Body.Bytes(), &secResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(secResp.Hits) != 0 {
+		t.Fatalf("redacted secret acted as search oracle: %+v", secResp.Hits)
+	}
+
+	// Per-request time budget sets partial=true cleanly.
+	h.searchBudget = time.Nanosecond
+	wp := doLiveRequest(t, h, "GET", "/api/v1/search?q=walcheck", "")
+	if wp.Code != http.StatusOK {
+		t.Fatalf("budget search status %d", wp.Code)
+	}
+	var partResp uiSearchResponse
+	if err := json.Unmarshal(wp.Body.Bytes(), &partResp); err != nil {
+		t.Fatal(err)
+	}
+	if !partResp.Partial {
+		t.Errorf("expected partial=true when budget exhausted, got %+v", partResp)
+	}
+}
+
+func TestLiveSearchRefusesNonGetBadOriginAndInvalidQuery(t *testing.T) {
+	h, _ := liveFixture(t)
+	// Non-GET methods refused even when carrying valid gate headers.
+	for _, method := range []string{"POST", "PUT", "PATCH", "DELETE", "HEAD"} {
+		w := doLiveRequest(t, h, method, "/api/v1/search?q=atlas", "")
+		if w.Code != http.StatusMethodNotAllowed {
+			t.Errorf("%s /api/v1/search answered %d, want 405", method, w.Code)
+		}
+		if allow := w.Header().Get("Allow"); allow != "GET" {
+			t.Errorf("%s /api/v1/search Allow=%q, want GET", method, allow)
+		}
+	}
+	// Invalid queries refused with 400.
+	for _, q := range []string{"", "a", strings.Repeat("x", 121), "bad%00query"} {
+		w := doLiveRequest(t, h, "GET", "/api/v1/search?q="+q, "")
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("GET /api/v1/search?q=%q answered %d, want 400", q, w.Code)
+		}
+	}
+	// Foreign Origin refused by gate with 403.
+	req, _ := http.NewRequest("GET", "http://localhost/api/v1/search?q=atlas", nil)
+	req.Host = "localhost"
+	req.Header.Set("X-Forwarded-Host", h.canonicalHost)
+	req.Header.Set("X-Forwarded-Proto", "https")
+	req.Header.Set("Tailscale-User-Login", h.trustedUser)
+	req.Header.Set("Origin", "https://evil.example.com")
+	rec := serve(h, req)
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("foreign origin answered %d, want 403", rec.Code)
+	}
+}

@@ -2,10 +2,9 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
-  import { focus, live, projects, refreshProject, refreshRoom, rooms } from './api';
+  import { focus, live, projects, refreshProject, refreshRoom, rooms, searchConversations } from './api';
   import { ageLabel, captureDraft, closeDialogsOnNavigation, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, nextTheme, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, theme, themeLabel, timeLabel, toggleTheme, wide, windowLabel } from './state';
-  import type { Pool } from './types';
-  import type { ProjectDetail, Snapshot } from './types';
+  import type { Pool, ProjectDetail, SearchHit, Snapshot } from './types';
   import type { View } from './state';
   let { snapshot, project }: { snapshot: Snapshot; project?: ProjectDetail } = $props();
   let captureShown = $state(false);
@@ -128,18 +127,95 @@
     paletteLoading = true;
     void Promise.allSettled(missing.map(id => refreshProject(id))).finally(() => { paletteLoading = false; });
   }
-  let found = $derived(Object.values($rooms).flatMap(({page,items}) => items.filter(message => {
+  let clientFound = $derived<SearchHit[]>(Object.values($rooms).flatMap(({page,items}) => items.filter(message => {
     if (message.surface || !search.trim()) return false;
     return [message.heading, message.decision?.title, message.markdown].some(text => text?.toLowerCase().includes(search.trim().toLowerCase()));
-  }).map(message => ({ page, message })))
-    .sort((a, b) => b.message.at.localeCompare(a.message.at) || a.page.id.localeCompare(b.page.id) || a.message.id.localeCompare(b.message.id))
-    .slice(0, 12));
+  }).map(message => {
+    const taskId = 'taskId' in page.identity ? page.identity.taskId : undefined;
+    const label = $live ? (taskId ? `${page.projectId} / ${taskId}` : page.projectId) : page.title;
+    const text = plainText(message.decision?.title ?? message.markdown);
+    return {
+      conversationId: page.id,
+      projectId: page.projectId,
+      taskId,
+      label,
+      messageId: message.id,
+      at: message.at,
+      heading: message.heading,
+      snippet: snippet(text, search.trim()),
+    };
+  }))
+    .sort((a, b) => b.at.localeCompare(a.at) || a.conversationId.localeCompare(b.conversationId) || a.messageId.localeCompare(b.messageId))
+    .slice(0, 20));
 
-  // Search covers the latest page of every project chat and of every chat opened on this device.
-  // Each page is one cheap read, so opening the dialog loads the project chats not loaded yet.
+  let serverHits = $state<SearchHit[]>([]);
+  let serverPartial = $state(false);
+  let searching = $state(false);
+  let searchMode = $state<'idle' | 'server' | 'offline'>('idle');
+  let searchError = $state('');
+
+  $effect(() => {
+    const term = search.trim();
+    if (!$live) {
+      serverHits = [];
+      serverPartial = false;
+      searching = false;
+      searchMode = 'idle';
+      searchError = '';
+      return;
+    }
+    const len = [...term].length;
+    if (len < 2) {
+      serverHits = [];
+      serverPartial = false;
+      searching = false;
+      searchMode = 'idle';
+      searchError = '';
+      return;
+    }
+    if (len > 120) {
+      serverHits = [];
+      serverPartial = false;
+      searching = false;
+      searchMode = 'idle';
+      searchError = 'Search query must be 120 characters or fewer.';
+      return;
+    }
+    searchError = '';
+    if (!navigator.onLine) {
+      searching = false;
+      searchMode = 'offline';
+      serverPartial = false;
+      return;
+    }
+    searching = true;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void searchConversations(term, controller.signal).then(res => {
+        if (controller.signal.aborted) return;
+        serverHits = res.hits;
+        serverPartial = res.partial;
+        searchMode = 'server';
+        searching = false;
+      }, () => {
+        if (controller.signal.aborted) return;
+        searchMode = 'offline';
+        serverPartial = false;
+        searching = false;
+      });
+    }, 140);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  });
+
+  let displayHits = $derived($live && searchMode === 'server' ? serverHits : ($live && [...search.trim()].length < 2 ? [] : clientFound));
+
+  // Client fallback index: load recent project rooms only if offline fallback is needed.
   let indexing = $state(false);
   function loadIndex() {
-    if (!$live || indexing) return;
+    if (!$live || indexing || !navigator.onLine) return;
     const missing = snapshot.projects.flatMap(p => p.conversationId && !$rooms[p.conversationId] ? [p.conversationId] : []);
     if (!missing.length) return;
     indexing = true;
@@ -199,17 +275,28 @@
 <Dialog id="search" title="Search conversations" phone>
   <!-- svelte-ignore a11y_autofocus (Opening search moves focus to its field so the first keystroke counts.) -->
   <label><span class="sr-only">Search term</span><input type="search" placeholder="Word or phrase" bind:value={search} autofocus onfocus={loadIndex}></label>
-  {#if search.trim()}<p class="meta" role="status">{countLabel(found.length, $live ? 'match' : 'example match', $live ? 'matches' : 'example matches')}</p>{/if}
+  {#if searchError}
+    <p class="meta" role="status">{searchError}</p>
+  {:else if search.trim()}
+    <p class="meta" role="status">
+      {#if $live && [...search.trim()].length < 2}
+        Type at least 2 characters to search.
+      {:else if searching}
+        Searching recent chats
+      {:else}
+        {countLabel(displayHits.length, $live ? 'match' : 'example match', $live ? 'matches' : 'example matches')}{#if $live && searchMode === 'offline'}{' '}(offline: loaded chats only){:else if $live && serverPartial}{' '}(partial results, time limit reached){/if}
+      {/if}
+    </p>
+  {/if}
   <ul class="list">
-    {#each found as {page,message} (page.id + message.id)}
-      {@const text = plainText(message.decision?.title ?? message.markdown)}
+    {#each displayHits as hit (hit.conversationId + ':' + hit.messageId)}
       {@const term = search.trim()}
-      <li><a class="attention" href={href('chat',page.id,message.id)} onclick={dismiss}>
-        {#if message.heading}<span class="headline truncate">{#each highlightParts(message.heading, term) as part}{#if part.hit}<mark class="search-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}</span>{/if}
-        <span class="clamp-3 body-sm">{#each highlightParts(snippet(text, term), term) as part}{#if part.hit}<mark class="search-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}</span>
-        <span class="meta spread"><span>{page.title}</span><time datetime={message.at}>{searchTimeLabel(message.at, snapshot.observedAt)}</time></span>
+      <li><a class="attention" href={href('chat', hit.conversationId, hit.messageId)} onclick={dismiss}>
+        {#if hit.heading}<span class="headline truncate">{#each highlightParts(hit.heading, term) as part}{#if part.hit}<mark class="search-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}</span>{/if}
+        <span class="clamp-3 body-sm">{#each highlightParts(hit.snippet, term) as part}{#if part.hit}<mark class="search-hit">{part.text}</mark>{:else}{part.text}{/if}{/each}</span>
+        <span class="meta spread"><span>{hit.label}</span><time datetime={hit.at}>{searchTimeLabel(hit.at, snapshot.observedAt)}</time></span>
       </a></li>
-    {:else}<li><p class="meta">{search.trim() ? (indexing ? 'Loading project chats' : 'No matching turns in the latest 30 turns of each project chat or opened task chats.') : $live ? 'Searches the latest 30 turns of each project chat and any task chat opened on this device. Older history and unopened task chats are not searched yet.' : 'Searches the chats opened on this device.'}</p></li>{/each}
+    {:else}<li><p class="meta">{searchError ? '' : search.trim() ? ($live && [...search.trim()].length < 2 ? 'Enter 2 or more characters to search projects and tasks.' : searching ? 'Searching recent project and task chats' : searchMode === 'offline' ? 'Offline: no matches in chats already loaded on this device.' : 'No matching turns in recent project chats or open and closed tasks.') : $live ? 'Searches the recent tail of every project chat and open or closed task on this host. Older history beyond the recent log tail is not searched.' : 'Searches the chats opened on this device.'}</p></li>{/each}
   </ul>
 </Dialog>
 

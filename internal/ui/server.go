@@ -222,6 +222,15 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 		s.serveEvents(w, r)
 		return
 	}
+	if rest == "search" {
+		if r.Method != http.MethodGet {
+			w.Header().Set("Allow", "GET")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+			return
+		}
+		s.serveSearch(w, r)
+		return
+	}
 	if rest == "" || len(segments) < 2 || segments[0] != "projects" && segments[0] != "conversations" {
 		writeError(w, r, http.StatusNotFound, "not_found", "No fixture resource matches this path.")
 		return
@@ -443,6 +452,56 @@ func writeError(w http.ResponseWriter, r *http.Request, status int, code, messag
 		},
 	}
 	writeJSON(w, r, status, body)
+}
+
+func (s *Server) serveSearch(w http.ResponseWriter, r *http.Request) {
+	q, msg := validateSearchQuery(r.URL.Query().Get("q"))
+	if msg != "" {
+		writeError(w, r, http.StatusBadRequest, "bad_request", msg)
+		return
+	}
+	needleLower := strings.ToLower(q)
+	hits := make([]uiSearchHit, 0, searchMaxHits)
+	for _, conv := range s.ws.Conversations {
+		var ident struct {
+			TaskID string `json:"taskId"`
+		}
+		_ = json.Unmarshal(conv.Identity, &ident)
+		label := conv.ProjectID
+		if ident.TaskID != "" {
+			label = conv.ProjectID + " / " + ident.TaskID
+		}
+		for _, raw := range conv.Messages {
+			var m struct {
+				ID       string `json:"id"`
+				At       string `json:"at"`
+				Heading  string `json:"heading"`
+				Markdown string `json:"markdown"`
+				Surface  string `json:"surface"`
+			}
+			if json.Unmarshal(raw, &m) != nil || m.Surface != "" || m.At == "" {
+				continue
+			}
+			plain := plainPreview(m.Markdown)
+			if !strings.Contains(strings.ToLower(m.Heading), needleLower) && !strings.Contains(strings.ToLower(plain), needleLower) {
+				continue
+			}
+			hits = append(hits, uiSearchHit{
+				ConversationID: conv.ID,
+				ProjectID:      conv.ProjectID,
+				TaskID:         ident.TaskID,
+				Label:          label,
+				MessageID:      m.ID,
+				At:             m.At,
+				Heading:        m.Heading,
+				Snippet:        searchSnippet(plain, q, 200),
+			})
+		}
+	}
+	if len(hits) > searchMaxHits {
+		hits = hits[:searchMaxHits]
+	}
+	writeJSON(w, r, http.StatusOK, uiSearchResponse{Query: q, Hits: hits, Partial: false})
 }
 
 // encodedPathHasSlash reports whether the client encoded a separator differently from URL.Path.

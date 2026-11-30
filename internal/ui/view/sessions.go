@@ -288,6 +288,164 @@ func (r *ChatReader) ReadVisiblePage(before int64, limit int) ([]Message, int64,
 	return messages, cursor, nextOffset, hasMore, nil
 }
 
+// SearchTail scans at most maxTailBytes from the end of the session file, newest lines first,
+// returning up to maxHits visible turns whose raw line matches needleLower (case-insensitive)
+// and whose parsed, redacted entry is a visible chat turn. Caller must re-check needleLower
+// against projected text so redacted secrets or hidden fields never act as a match oracle.
+func (r *ChatReader) SearchTail(needleLower string, maxTailBytes int64, maxHits int) ([]Message, error) {
+	if needleLower == "" {
+		return nil, nil
+	}
+	file, info, err := openRegularFixed(r.Path)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	fileSize := info.Size()
+	if fileSize <= 0 {
+		return nil, nil
+	}
+	start := int64(0)
+	if maxTailBytes > 0 && fileSize > maxTailBytes {
+		start = fileSize - maxTailBytes
+	}
+	buf := make([]byte, fileSize-start)
+	if _, err := file.ReadAt(buf, start); err != nil && !errors.Is(err, io.EOF) {
+		return nil, err
+	}
+	if start > 0 {
+		nl := bytes.IndexByte(buf, '\n')
+		if nl < 0 {
+			return nil, nil
+		}
+		start += int64(nl + 1)
+		buf = buf[nl+1:]
+	}
+	if !containsFoldBytes(buf, needleLower) {
+		return nil, nil
+	}
+	lines := splitLines(buf, start)
+	var out []Message
+	for i := len(lines) - 1; i >= 0; i-- {
+		data := bytes.TrimSpace(lines[i].data)
+		if len(data) == 0 || len(data) > maxLineBytes {
+			continue
+		}
+		if !containsFoldBytes(data, needleLower) {
+			continue
+		}
+		if !bytes.Contains(data, []byte(`"message"`)) && !bytes.Contains(data, []byte(`"compaction"`)) {
+			continue
+		}
+		if bytes.Contains(data, []byte(`"role":"toolResult"`)) || bytes.Contains(data, []byte(`"role": "toolResult"`)) {
+			continue
+		}
+		msg, ok := parseVisibleLine(data, lines[i].offset, false)
+		if !ok || !isVisibleTurn(msg) {
+			continue
+		}
+		if !messageTextContainsFold(msg, needleLower) {
+			continue
+		}
+		for pi := range msg.Parts {
+			if msg.Parts[pi].Text != "" {
+				msg.Parts[pi].Text = redactString(msg.Parts[pi].Text)
+			}
+		}
+		out = append(out, msg)
+		if maxHits > 0 && len(out) >= maxHits {
+			break
+		}
+	}
+	return out, nil
+}
+
+func messageTextContainsFold(msg Message, needleLower string) bool {
+	for _, p := range msg.Parts {
+		if p.Type == "text" && p.Text != "" && containsFoldBytes([]byte(p.Text), needleLower) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsFoldBytes reports whether data contains needleLower (already strings.ToLower'd)
+// using SIMD bytes.IndexByte scanning when needleLower is pure ASCII, else UTF-8 lowercasing.
+func containsFoldBytes(data []byte, needleLower string) bool {
+	n := len(needleLower)
+	if n == 0 || len(data) < n {
+		return false
+	}
+	ascii := true
+	for i := 0; i < n; i++ {
+		if needleLower[i] >= 0x80 {
+			ascii = false
+			break
+		}
+	}
+	if !ascii {
+		return strings.Contains(strings.ToLower(string(data)), needleLower)
+	}
+	first := needleLower[0]
+	firstUpper := first
+	if first >= 'a' && first <= 'z' {
+		firstUpper = first - ('a' - 'A')
+	}
+	limit := len(data) - n
+	nextLower := -1
+	nextUpper := -1
+	pos := 0
+	for pos <= limit {
+		var i int
+		if first == firstUpper {
+			off := bytes.IndexByte(data[pos:limit+1], first)
+			if off < 0 {
+				return false
+			}
+			i = pos + off
+		} else {
+			if nextLower < pos {
+				if off := bytes.IndexByte(data[pos:limit+1], first); off >= 0 {
+					nextLower = pos + off
+				} else {
+					nextLower = limit + 1
+				}
+			}
+			if nextUpper < pos {
+				if off := bytes.IndexByte(data[pos:limit+1], firstUpper); off >= 0 {
+					nextUpper = pos + off
+				} else {
+					nextUpper = limit + 1
+				}
+			}
+			if nextLower <= nextUpper {
+				i = nextLower
+			} else {
+				i = nextUpper
+			}
+			if i > limit {
+				return false
+			}
+		}
+		match := true
+		for j := 1; j < n; j++ {
+			b := data[i+j]
+			if b >= 'A' && b <= 'Z' {
+				b += 'a' - 'A'
+			}
+			if b != needleLower[j] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+		pos = i + 1
+	}
+	return false
+}
+
 func olderVisibleMessageFromFile(file *os.File, fileSize, offset int64) (bool, error) {
 	end := offset
 	for end > 0 {
