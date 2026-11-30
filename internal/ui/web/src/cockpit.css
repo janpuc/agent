@@ -356,3 +356,6 @@ mark.search-hit { background: var(--waiting-soft); color: var(--ink); border-rad
   background: var(--bg-elevated);
   box-shadow: var(--shadow-md), var(--inset-specular);
 }
+.closed-board-summary { cursor: pointer; font-weight: 600; font-size: var(--text-sm); color: var(--ink); }
+.closed-board a.link { color: var(--ink); font-weight: 500; text-decoration: none; }
+.closed-board a.link:hover { color: var(--accent-text); }
