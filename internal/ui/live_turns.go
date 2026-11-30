@@ -120,15 +120,22 @@ func (h *liveHandler) latestAgentPreview(project, task string) string {
 		}
 		plain := plainPreview(raw)
 		if plain != "" {
-			clipped := retained(plain, 140)
-			if r := []rune(clipped); len(r) > 140 {
-				w := string(r[:140])
-				if sp := strings.LastIndex(w, " "); sp > 40 {
-					w = w[:sp]
-				}
-				clipped = strings.TrimRight(w, " ,;:")
+			s := strings.Join(strings.Fields(view.RedactText(plain)), " ")
+			if len(s) >= 7 && strings.EqualFold(s[:7], "status:") {
+				s = strings.TrimSpace(s[7:])
 			}
-			return clipped
+			if s == "" {
+				continue
+			}
+			runes := []rune(s)
+			if len(runes) <= 140 {
+				return s
+			}
+			w := string(runes[:139])
+			if sp := strings.LastIndex(w, " "); sp > 40 {
+				w = w[:sp]
+			}
+			return strings.TrimRight(w, " ,;:-") + "…"
 		}
 	}
 	return ""

@@ -87,6 +87,7 @@ export const split = readable(splitQuery.matches, set => {
 export const updateReady = writable(false);
 export const drafts = writable<Record<string, string>>({});
 export const focusPhoneDraft = writable<string | undefined>();
+export const openAtNewestReply = writable<string | undefined>();
 export const previewReceipts = writable<Record<string, boolean>>({});
 export const captureDraft = writable({ title: '', brief: '' });
 export const messageActions = writable<{ message: Message; conversationId: string }>();
@@ -156,6 +157,7 @@ export function openSource(source: Attention) {
     openDialog('blocker');
   } else {
     returnAttention.set(source.id);
+    openAtNewestReply.set(source.kind === 'ready' ? source.conversationId : undefined);
     go('chat', source.conversationId, source.messageId);
   }
 }
@@ -257,6 +259,18 @@ export const statusClass: Record<Status, string> = { working: 'pass', idle: '', 
 // One label per status on every screen. waiting means items need Jan, closing that the task is ready to close.
 export const statusLabel: Record<Status, string> = { working: 'Working', idle: 'Idle', waiting: 'Needs you', blocked: 'Blocked', stopped: 'Stopped', unknown: 'Unknown', closing: 'Ready to close', closed: 'Closed' };
 export const attentionClass = { blocker: 'block', decision: 'wait', ready: 'pass' };
+
+export function isReplyToRead(conversationId: string, attention: readonly Attention[]): boolean {
+  const mine = attention.filter(a => a.conversationId === conversationId);
+  return mine.some(a => a.kind === 'ready') && !mine.some(a => a.kind !== 'ready');
+}
+
+export function conversationHeaderStatus(conversationId: string, pageStatus: Status, attention: readonly Attention[]): { cls: string; label: string } {
+  if (pageStatus === 'waiting' && isReplyToRead(conversationId, attention)) {
+    return { cls: 'pass', label: 'Reply to read' };
+  }
+  return { cls: statusClass[pageStatus], label: statusLabel[pageStatus] };
+}
 
 export type Theme = 'system' | 'light' | 'dark';
 function preference(): Theme {

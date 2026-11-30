@@ -13,7 +13,7 @@
   import { answeredByRoom, focus, isAttentionAnswered, live, projects, refreshProject, rooms, refreshRoom, sentByRoom } from './api';
   import type { ConversationSource } from './api';
   import { needsCount } from './attention';
-  import { backLink, focusPhoneDraft, go, href, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
+  import { backLink, conversationHeaderStatus, focusPhoneDraft, go, href, isReplyToRead, openAtNewestReply, openDialog, returnAttention, statusClass, statusLabel, timeLabel, wide } from './state';
   import type { Route } from './state';
   import type { Snapshot } from './types';
 
@@ -83,8 +83,20 @@
       return;
     }
     const targetRoom = id;
+    const openNewest = switchedRoom && !updatedOutgoing && ($openAtNewestReply === id || isReplyToRead(id, snapshot.attention));
+    const newestAgentId = openNewest ? [...roomMessages].reverse().find(m => m.role === 'assistant')?.id : undefined;
+    if ($openAtNewestReply === id) openAtNewestReply.set(undefined);
     void tick().then(() => {
-      if (chatScroller && id === targetRoom && stickToBottom) {
+      if (!chatScroller || id !== targetRoom) return;
+      if (newestAgentId) {
+        const el = document.getElementById('phone-' + newestAgentId);
+        if (el) {
+          chatScroller.scrollTop = Math.max(0, chatScroller.scrollTop + el.getBoundingClientRect().top - chatScroller.getBoundingClientRect().top - 8);
+          stickToBottom = isAtBottom(chatScroller);
+          return;
+        }
+      }
+      if (stickToBottom) {
         chatScroller.scrollTop = chatScroller.scrollHeight;
       }
     });
@@ -162,6 +174,7 @@
         {@const project = snapshot.projects.find(p => p.id === page.projectId)}
         {@const isTask = 'taskId' in page.identity}
         {@const taskId = 'taskId' in page.identity ? page.identity.taskId : ''}
+        {@const hdrStatus = conversationHeaderStatus(id, page.status, snapshot.attention)}
         <header class="phone-top chat-top">
           <div class="spread">
             <a class="btn quiet sm bleed-l" href={$live ? $backLink.href : href('needs')}><Icon name="back"/>{$live ? $backLink.label : 'Needs you'}</a>
@@ -172,7 +185,7 @@
           </div>
           <div class="spread chat-title-row">
             <h1 id="chat-title" class="truncate" title={page.title}>{isTask && $live ? taskId : page.title}</h1>
-            <span class={'status ' + statusClass[page.status]}>{statusLabel[page.status]}</span>
+            <span class={'status ' + hdrStatus.cls}>{hdrStatus.label}</span>
           </div>
         </header>
         <div class="phone-scroll turns" aria-label={page.title + ' timeline'} bind:this={chatScroller} onscroll={onChatScroll}>

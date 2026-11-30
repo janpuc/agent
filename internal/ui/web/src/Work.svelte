@@ -14,7 +14,7 @@
   import Today from './Today.svelte';
   import Usage from './Usage.svelte';
   import DecisionNote from './DecisionNote.svelte';
-  import { href, openDialog, pages, percentLabel, split, statusClass, statusLabel, wide } from './state';
+  import { conversationHeaderStatus, href, isReplyToRead, openAtNewestReply, openDialog, pages, percentLabel, split, statusClass, statusLabel, wide } from './state';
   import { needsCount } from './attention';
   import type { Route } from './state';
   import type { ProjectDetail, Snapshot } from './types';
@@ -72,7 +72,7 @@
       delete earlier[roomId];
     } catch { earlier[roomId] = 'failed'; }
   }
-  function toNewest(pane: 'main' | 'aside', active: boolean, roomId: string, scroller: HTMLDivElement | undefined, last: string | undefined) {
+  function toNewest(pane: 'main' | 'aside', active: boolean, roomId: string, scroller: HTMLDivElement | undefined, last: string | undefined, messages: readonly import('./types').Message[]) {
     if (!$live || !active || !scroller) {
       paneRoom[pane] = '';
       paneLast[pane] = '';
@@ -90,8 +90,21 @@
     } else if (!paneStick[pane]) {
       return;
     }
+    const openNewest = switchedRoom && !addedOutgoing && ($openAtNewestReply === roomId || isReplyToRead(roomId, snapshot.attention));
+    const newestAgentId = openNewest ? [...messages].reverse().find(m => m.role === 'assistant')?.id : undefined;
+    if ($openAtNewestReply === roomId) openAtNewestReply.set(undefined);
+    const prefix = pane === 'aside' ? 'side-' : 'work-';
     void tick().then(() => {
-      if (scroller && paneRoom[pane] === roomId && paneStick[pane]) {
+      if (!scroller || paneRoom[pane] !== roomId) return;
+      if (newestAgentId) {
+        const el = document.getElementById(prefix + newestAgentId);
+        if (el) {
+          scroller.scrollTop = Math.max(0, scroller.scrollTop + el.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 8);
+          paneStick[pane] = isAtBottom(scroller);
+          return;
+        }
+      }
+      if (paneStick[pane]) {
         scroller.scrollTop = scroller.scrollHeight;
       }
     });
@@ -100,8 +113,10 @@
     const lastOut = ($sentByRoom[roomId] ?? []).at(-1);
     return lastOut ? `${lastOut.actionId}:${lastOut.status}` : '';
   }
-  $effect(() => { toNewest('main', shownView && !page && !route.view.startsWith('review'), projectId, mainScroller, (main?.items.at(-1)?.id ?? '') + '|' + outKey(projectId)); });
-  $effect(() => { toNewest('aside', shownView && route.view === 'parallel', taskId, asideScroller, (aside?.items.at(-1)?.id ?? '') + '|' + outKey(taskId)); });
+  $effect(() => { toNewest('main', shownView && !page && !route.view.startsWith('review'), projectId, mainScroller, (main?.items.at(-1)?.id ?? '') + '|' + outKey(projectId), main?.items ?? []); });
+  $effect(() => { toNewest('aside', shownView && route.view === 'parallel', taskId, asideScroller, (aside?.items.at(-1)?.id ?? '') + '|' + outKey(taskId), asideItems); });
+  let mainHeaderStatus = $derived(main ? conversationHeaderStatus(projectId, main.page.status, snapshot.attention) : undefined);
+  let asideHeaderStatus = $derived(aside ? conversationHeaderStatus(taskId, aside.page.status, snapshot.attention) : undefined);
 </script>
 
 {#snippet more(pane: 'main' | 'aside', roomId: string, scroller: HTMLDivElement | undefined)}
@@ -166,7 +181,7 @@
     <section class="workspace-pane" class:no-composer={$live && route.view === 'parallel'} aria-labelledby="primary-title" hidden={compactWork && route.view === 'parallel'}>
       <header class="top">
         <div class="top-title"><h1 id="primary-title" title={project.project.title}>{project.project.title}</h1>
-          {#if main}<span class={'status ' + statusClass[main.page.status]}>{statusLabel[main.page.status]}</span>{/if}
+          {#if mainHeaderStatus}<span class={'status ' + mainHeaderStatus.cls}>{mainHeaderStatus.label}</span>{/if}
         </div>
         <div class="row row-snug">
           {#if main?.page.model}
@@ -204,10 +219,10 @@
       <header class="top">
         {#if compactWork}
           <a class="btn quiet sm bleed-l" href={href('board', projectId)}><Icon name="back"/>{project.project.title}</a>
-          {#if route.view === 'parallel' && aside}
+          {#if route.view === 'parallel' && aside && asideHeaderStatus}
             <div class="top-title">
               <h2 id="side-title" class="truncate">{$live && asideTaskId ? asideTaskId : aside.page.title}</h2>
-              <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
+              <span class={'status ' + asideHeaderStatus.cls}>{asideHeaderStatus.label}</span>
             </div>
           {/if}
           <button type="button" class="btn quiet sm" onclick={() => openDialog('project-sheet')}>Project</button>
@@ -217,10 +232,10 @@
               <a class="seg-btn" href={href(pane.id)} aria-current={route.view === pane.id ? 'page' : undefined}>{pane.title}</a>
             {/each}
           </div>
-          {#if route.view === 'parallel' && aside}
+          {#if route.view === 'parallel' && aside && asideHeaderStatus}
             <div class="top-title">
               <h2 id="side-title" class="truncate">{$live && asideTaskId ? asideTaskId : aside.page.title}</h2>
-              <span class={'status ' + statusClass[aside.page.status]}>{statusLabel[aside.page.status]}</span>
+              <span class={'status ' + asideHeaderStatus.cls}>{asideHeaderStatus.label}</span>
             </div>
           {:else}
             <span class="meta">{project.project.title}</span>

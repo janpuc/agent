@@ -248,10 +248,23 @@ func TestLiveAttentionUsesLatestAgentPreviewForReadyReply(t *testing.T) {
 	escaped := "--" + strings.ReplaceAll(strings.TrimPrefix(taskDir, "/"), "/", "-") + "--"
 	sdir := filepath.Join(home, ".pi", "agent", "sessions", escaped)
 	os.MkdirAll(sdir, 0o755)
-	longReply := "**Audit done:** p99 latency dropped from 420 ms to 85 ms after batching writes across all four ingest workers with zero dropped batches in staging verification."
+	longReply := "**Status:** p99 latency dropped from 420 ms to 85 ms after batching writes across all four ingest workers with zero dropped batches in staging verification and soak tests."
 	os.WriteFile(filepath.Join(sdir, "2026-11-30T09-00-00-000Z_alpha-task-metrics.jsonl"),
 		[]byte(`{"type":"session","id":"s1","timestamp":"2026-11-30T09:00:00Z","cwd":"`+taskDir+`"}`+"\n"+
 			`{"type":"message","id":"a1","timestamp":"2026-11-30T09:05:00Z","message":{"role":"assistant","content":[{"type":"text","text":"`+longReply+`"}]}}`+"\n"), 0o644)
+
+	shortDir := filepath.Join(root, "alpha", "tasks", "short-reply")
+	os.MkdirAll(shortDir, 0o755)
+	os.WriteFile(filepath.Join(shortDir, "BRIEF.md"), []byte("---\nid: short-reply\nstatus: open\n---\n\nGoal: Short brief.\n"), 0o644)
+	os.WriteFile(filepath.Join(shortDir, "STATE.md"), []byte("# State\n\n## Pending approvals\n\n- none\n"), 0o644)
+	os.WriteFile(filepath.Join(attDir, "alpha--short-reply.json"),
+		[]byte(`{"project":"alpha","task":"short-reply","why":"idle task","since":"2026-11-30T09:10:00Z"}`+"\n"), 0o644)
+	shortEsc := "--" + strings.ReplaceAll(strings.TrimPrefix(shortDir, "/"), "/", "-") + "--"
+	shortSDir := filepath.Join(home, ".pi", "agent", "sessions", shortEsc)
+	os.MkdirAll(shortSDir, 0o755)
+	os.WriteFile(filepath.Join(shortSDir, "2026-11-30T09-10-00-000Z_alpha-task-short-reply.jsonl"),
+		[]byte(`{"type":"session","id":"s2","timestamp":"2026-11-30T09:10:00Z","cwd":"`+shortDir+`"}`+"\n"+
+			`{"type":"message","id":"a2","timestamp":"2026-11-30T09:11:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Status: All 4 checks passed."}]}}`+"\n"), 0o644)
 
 	reg := &registry.Registry{
 		Hosts:    map[string]registry.Host{"aether": {Root: root}},
@@ -260,16 +273,25 @@ func TestLiveAttentionUsesLatestAgentPreviewForReadyReply(t *testing.T) {
 	}
 	h := &liveHandler{home: home, vh: view.Host{Registry: reg, Home: home, Name: "aether", Root: root}}
 	got := h.liveAttention()
-	if len(got) != 1 {
-		t.Fatalf("liveAttention len = %d, want 1", len(got))
+	if len(got) != 2 {
+		t.Fatalf("liveAttention len = %d, want 2", len(got))
 	}
 	if strings.Contains(got[0].Title, "Raw brief text") {
 		t.Fatalf("ready attention title leaked raw brief: %q", got[0].Title)
 	}
+	if strings.HasPrefix(strings.ToLower(got[0].Title), "status:") {
+		t.Fatalf("ready attention title did not strip Status: prefix: %q", got[0].Title)
+	}
 	if !strings.Contains(got[0].Title, "p99 latency dropped from 420 ms to 85 ms") {
 		t.Fatalf("ready attention title missing reply preview: %q", got[0].Title)
 	}
+	if !strings.HasSuffix(got[0].Title, "…") {
+		t.Fatalf("truncated preview missing ellipsis: %q", got[0].Title)
+	}
 	if len([]rune(got[0].Title)) > 140 {
 		t.Fatalf("ready attention title exceeds 140 runes: %d (%q)", len([]rune(got[0].Title)), got[0].Title)
+	}
+	if got[1].Title != "All 4 checks passed." {
+		t.Fatalf("short preview = %q, want %q (no ellipsis when not cut)", got[1].Title, "All 4 checks passed.")
 	}
 }
