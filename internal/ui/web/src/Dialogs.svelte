@@ -2,8 +2,8 @@
   import Dialog from './Dialog.svelte';
   import Icon from './Icon.svelte';
   import Markdown from './Markdown.svelte';
-  import { focus, live, refreshRoom, rooms } from './api';
-  import { ageLabel, captureDraft, closeDialogsOnNavigation, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, timeLabel, windowLabel } from './state';
+  import { focus, live, projects, refreshProject, refreshRoom, rooms } from './api';
+  import { ageLabel, captureDraft, closeDialogsOnNavigation, countLabel, dismiss, drafts, go, highlightParts, href, jumpToPhoneDraft, messageActions, openDialog, openSource, percentLabel, plainText, dayTimeLabel, route, searchTimeLabel, snippet, statusClass, statusLabel, timeLabel, wide, windowLabel } from './state';
   import type { Pool } from './types';
   import type { ProjectDetail, Snapshot } from './types';
   import type { View } from './state';
@@ -38,30 +38,81 @@
     ({ ...all, [pool.name]: [...(all[pool.name] ?? []), pool] }), {})));
   let receipts = $derived($rooms[activeTarget]?.page.receipts ?? []);
   let initialModel = $derived($rooms[$focus.main]?.page.model);
-  const commands: {title: string; description: string; goTo?: View; dialog?: string}[] = [
-    {title:'Open task beside chat',description:'Terminal preview',goTo:'parallel'},
-    {title:'Show latest diff',description:'Workbench turn 11',goTo:'review'},
-    {title:'Go to Today',description:'Across all projects',goTo:'today'},
-    {title:'New scratch task',description:'Save an idea in Scratch',dialog:'capture'},
-    {title:'Go to Needs you',description:'Open blockers and decisions',goTo:'needs'},
-    {title:'Open projects',description:'Across all projects',goTo:'projects'},
-    {title:'Show task board',description:'Review Workbench tasks and requests',goTo:'board'},
-    {title:'Focus on chat',description:'Hide the second pane',goTo:'focus'},
-    {title:'Show terminal snapshot',description:'Captured output only',goTo:'terminal'},
-    {title:'Search conversations',description:'Find turns in the loaded index',dialog:'search'},
-    {title:'Notifications',description:'Review unread items',dialog:'notifications'},
-    {title:'Usage and session health',description:'Workbench usage and health',dialog:'health'},
-    {title:'Device pairing preview',description:'See how pairing works',dialog:'pair'}
+  type PaletteItem = { key: string; title: string; description: string; goTo?: View; conversationId?: string; dialog?: string };
+  const commands: PaletteItem[] = [
+    {key:'f-parallel',title:'Open task beside chat',description:'Terminal preview',goTo:'parallel'},
+    {key:'f-review',title:'Show latest diff',description:'Workbench turn 11',goTo:'review'},
+    {key:'f-today',title:'Go to Today',description:'Across all projects',goTo:'today'},
+    {key:'f-capture',title:'New scratch task',description:'Save an idea in Scratch',dialog:'capture'},
+    {key:'f-needs',title:'Go to Needs you',description:'Open blockers and decisions',goTo:'needs'},
+    {key:'f-projects',title:'Open projects',description:'Across all projects',goTo:'projects'},
+    {key:'f-board',title:'Show task board',description:'Review Workbench tasks and requests',goTo:'board'},
+    {key:'f-focus',title:'Focus on chat',description:'Hide the second pane',goTo:'focus'},
+    {key:'f-terminal',title:'Show terminal snapshot',description:'Captured output only',goTo:'terminal'},
+    {key:'f-search',title:'Search conversations',description:'Find turns in the loaded index',dialog:'search'},
+    {key:'f-notifications',title:'Notifications',description:'Review unread items',dialog:'notifications'},
+    {key:'f-health',title:'Usage and session health',description:'Workbench usage and health',dialog:'health'},
+    {key:'f-pair',title:'Device pairing preview',description:'See how pairing works',dialog:'pair'}
   ];
-  const liveCommands: {title: string; description: string; goTo?: View; dialog?: string}[] = [
-    {title:'Go to Needs you',description:'Waiting tasks and open decisions',goTo:'needs'},
-    {title:'Go to Today',description:'Schedules across all projects',goTo:'today'},
-    {title:'Open projects',description:'Browse and chat with projects',goTo:'projects'},
-    {title:'Search conversations',description:'Find turns in recent chats',dialog:'search'},
-    {title:'Go to Usage',description:'How much of each subscription is used',goTo:'usage'}
-  ];
+  let liveCommands = $derived.by<PaletteItem[]>(() => {
+    const items: PaletteItem[] = [];
+    const seenTasks = new Set<string>();
+    for (const p of snapshot.projects) {
+      const convId = p.conversationId ?? p.id;
+      items.push({
+        key: 'proj-' + p.id,
+        title: p.title,
+        description: `Project chat, ${statusLabel[p.status]}`,
+        goTo: $wide ? 'board' : 'chat',
+        conversationId: convId,
+      });
+    }
+    for (const a of snapshot.attention) {
+      if (!a.conversationId.includes('__') || seenTasks.has(a.conversationId)) continue;
+      seenTasks.add(a.conversationId);
+      const taskId = a.conversationId.slice(a.conversationId.lastIndexOf('__') + 2);
+      items.push({
+        key: 'task-' + a.conversationId,
+        title: taskId,
+        description: `${a.projectId} task, ${a.label}`,
+        goTo: $wide ? 'parallel' : 'chat',
+        conversationId: a.conversationId,
+      });
+    }
+    for (const [projId, detail] of Object.entries($projects)) {
+      for (const t of detail.tasks) {
+        if (t.column === 'closed' || !t.conversationId || seenTasks.has(t.conversationId)) continue;
+        seenTasks.add(t.conversationId);
+        items.push({
+          key: 'task-' + t.conversationId,
+          title: t.id,
+          description: `${projId} task, ${statusLabel[t.status]}`,
+          goTo: $wide ? 'parallel' : 'chat',
+          conversationId: t.conversationId,
+        });
+      }
+    }
+    items.push(
+      {key:'s-needs',title:'Go to Needs you',description:'Waiting tasks and open decisions',goTo:'needs'},
+      {key:'s-today',title:'Go to Today',description:'Schedules across all projects',goTo:'today'},
+      {key:'s-projects',title:'Open projects',description:'Browse and chat with projects',goTo:'projects'},
+      {key:'s-search',title:'Search conversations',description:'Find turns in recent chats',dialog:'search'},
+      {key:'s-usage',title:'Go to Usage',description:'How much of each subscription is used',goTo:'usage'}
+    );
+    return items;
+  });
   let available = $derived($live ? liveCommands : commands);
-  let matches = $derived(query.trim() ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())) : available.slice(0, 6));
+  let matches = $derived(query.trim()
+    ? available.filter(item => (item.title + ' ' + item.description).toLowerCase().includes(query.trim().toLowerCase())).slice(0, 20)
+    : available.slice(0, 12));
+  let paletteLoading = false;
+  function loadPaletteTasks() {
+    if (!$live || paletteLoading) return;
+    const missing = snapshot.projects.map(p => p.id).filter(id => !$projects[id]);
+    if (!missing.length) return;
+    paletteLoading = true;
+    void Promise.allSettled(missing.map(id => refreshProject(id))).finally(() => { paletteLoading = false; });
+  }
   let found = $derived(Object.values($rooms).flatMap(({page,items}) => items.filter(message => {
     if (message.surface || !search.trim()) return false;
     return [message.heading, message.decision?.title, message.markdown].some(text => text?.toLowerCase().includes(search.trim().toLowerCase()));
@@ -79,10 +130,12 @@
     indexing = true;
     void Promise.allSettled(missing.map(id => refreshRoom(id))).finally(() => indexing = false);
   }
-  function activate(item: typeof commands[number] | undefined) {
+  function activate(item: PaletteItem | undefined) {
     if (!item) return;
+    query = '';
+    choice = undefined;
     if (item.dialog) { openDialog(item.dialog); return; }
-    if (item.goTo) { closeDialogsOnNavigation(); go(item.goTo); }
+    if (item.goTo) { closeDialogsOnNavigation(); go(item.goTo, item.conversationId); }
   }
   function navigatePalette(e: KeyboardEvent) {
     if (e.isComposing) return;
@@ -105,10 +158,10 @@
 </script>
 
 <Dialog id="palette" title="Command palette">
-  <label>Find a screen or dialog
+  <label>{$live ? 'Jump to a project, task or screen' : 'Find a screen or dialog'}
     <!-- svelte-ignore a11y_autofocus (A deliberate modal keyboard action moves focus to its search field.) -->
-    <input type="search" placeholder={$live ? 'Try Today, Projects or Usage' : 'Try diff, Today or Scratch'} value={query} autofocus
-      aria-controls="palette-matches" oninput={e => { query = e.currentTarget.value; choice = undefined; }} onkeydown={navigatePalette}/>
+    <input type="search" placeholder={$live ? 'Type a project, task or screen' : 'Try diff, Today or Scratch'} value={query} autofocus
+      aria-controls="palette-matches" onfocus={loadPaletteTasks} oninput={e => { query = e.currentTarget.value; choice = undefined; }} onkeydown={navigatePalette}/>
   </label>
   <div class="spread">
     {#if $live}<span></span>{:else}<p class="meta">Scope: {projectTitle}</p>{/if}
@@ -119,7 +172,7 @@
     </p>
   </div>
   <ul class="list" id="palette-matches">
-    {#each matches as item,index (item.title)}
+    {#each matches as item,index (item.key)}
       <li><button class="attention" class:palette-choice={index === choice} type="button" onclick={() => activate(item)}>
         <span class="headline">{item.title}</span><span class="meta">{item.description}</span>
       </button></li>
