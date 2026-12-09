@@ -60,11 +60,9 @@
   <div class="page-inner">
     <div class="search-bar-wrap">
       <span class="icon-lead"><Icon name="search" size={15} /></span>
-      <!-- svelte-ignore a11y_autofocus -->
       <input
         class="search-bar"
         type="search"
-        autofocus
         placeholder="Search messages across all projects and tasks"
         value={query}
         oninput={(e) => onInput((e.currentTarget as HTMLInputElement).value)}

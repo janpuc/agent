@@ -34,6 +34,25 @@
   let loadingDiffs = $state(false);
   let loadingNoteId = $state('');
   let closedExpanded = $state(false);
+  let dragStartY = 0;
+
+  function closeIfMobile() {
+    if (typeof window !== 'undefined' && window.innerWidth < 768) {
+      inspectorOpen.set(false);
+    }
+  }
+
+  function onSheetTouchStart(e: TouchEvent) {
+    dragStartY = e.touches[0]?.clientY ?? 0;
+  }
+
+  function onSheetTouchEnd(e: TouchEvent) {
+    const endY = e.changedTouches[0]?.clientY ?? 0;
+    if (dragStartY > 0 && endY - dragStartY > 64) {
+      inspectorOpen.set(false);
+    }
+    dragStartY = 0;
+  }
 
   const openTasks = $derived((detail?.tasks ?? []).filter((t) => t.column !== 'closed'));
   const closedTasks = $derived((detail?.tasks ?? []).filter((t) => t.column === 'closed'));
@@ -108,7 +127,7 @@
           <button type="button" class="btn subtle sm" onclick={onRestartProject} title="Restart project session">
             <Icon name="refresh" size={13} />
           </button>
-          <button type="button" class="btn primary sm" onclick={() => { actionModal.set({ kind: 'new-task', projectId }); }}>
+          <button type="button" class="btn primary sm" onclick={() => { closeIfMobile(); actionModal.set({ kind: 'new-task', projectId }); }}>
             <Icon name="plus" size={13} />
             <span>New task</span>
           </button>
@@ -119,7 +138,7 @@
         <button
           type="button"
           class="btn subtle sm"
-          onclick={() => { navigate({ screen: 'chat', conversationId: projectId }); }}
+          onclick={() => { closeIfMobile(); navigate({ screen: 'chat', conversationId: projectId }); }}
         >
           <Icon name="chat" size={13} />
           <span>Switch to {projectId} main chat</span>
@@ -137,7 +156,7 @@
               <button
                 type="button"
                 class="insp-card-title truncate"
-                onclick={() => { navigate({ screen: 'chat', conversationId: t.conversationId ?? `${projectId}__${t.id}` }); }}
+                onclick={() => { closeIfMobile(); navigate({ screen: 'chat', conversationId: t.conversationId ?? `${projectId}__${t.id}` }); }}
               >
                 <span class="dot {t.status === 'waiting' ? 'waiting' : t.status === 'working' ? 'working' : 'idle'}"></span>
                 {t.id}
@@ -178,7 +197,7 @@
             <button
               type="button"
               class="insp-card"
-              onclick={() => navigate({ screen: 'chat', conversationId: t.conversationId ?? `${projectId}__${t.id}` })}
+              onclick={() => { closeIfMobile(); navigate({ screen: 'chat', conversationId: t.conversationId ?? `${projectId}__${t.id}` }); }}
             >
               <span class="insp-card-title mono">{t.id}</span>
               <span class="insp-card-sub truncate">{t.title}</span>
@@ -267,12 +286,14 @@
 <!-- Mobile bottom sheet -->
 <div class="sheet-backdrop mobile-only" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) inspectorOpen.set(false); }}>
   <div class="sheet-panel" role="dialog" aria-label="{projectId} details">
-    <div class="sheet-handle"></div>
-    <div class="modal-head">
+    <div role="presentation" ontouchstart={onSheetTouchStart} ontouchend={onSheetTouchEnd}>
+      <div class="sheet-handle"></div>
+      <div class="modal-head">
       <h2>{projectId}</h2>
       <button type="button" class="btn icon sm" aria-label="Close" onclick={() => inspectorOpen.set(false)}>
         <Icon name="x" size={16} />
       </button>
+      </div>
     </div>
     {@render inspectorBody()}
   </div>

@@ -9,18 +9,31 @@ function syncVisualViewport() {
   const vv = window.visualViewport;
   const height = Math.floor(vv ? vv.height : window.innerHeight);
   const top = Math.max(0, Math.round(vv ? vv.offsetTop : 0));
-  const rootStyle = document.documentElement.style;
-  if (height > 0) rootStyle.setProperty('--vvh', `${height}px`);
-  rootStyle.setProperty('--vv-top', `${top}px`);
+  const root = document.documentElement;
+  if (height > 0) root.style.setProperty('--vvh', `${height}px`);
+  root.style.setProperty('--vv-top', `${top}px`);
+  const keyboardOpen = vv ? window.innerHeight - vv.height > 120 : false;
+  root.dataset.keyboard = keyboardOpen ? '1' : '0';
   if (window.scrollY !== 0 || window.scrollX !== 0) {
     window.scrollTo(0, 0);
   }
 }
+
 syncVisualViewport();
 window.visualViewport?.addEventListener('resize', syncVisualViewport);
 window.visualViewport?.addEventListener('scroll', syncVisualViewport);
 window.addEventListener('resize', syncVisualViewport);
-window.addEventListener('orientationchange', syncVisualViewport);
+window.addEventListener('orientationchange', () => {
+  syncVisualViewport();
+  setTimeout(syncVisualViewport, 150);
+});
+window.addEventListener('focusin', () => {
+  setTimeout(syncVisualViewport, 50);
+  setTimeout(syncVisualViewport, 250);
+});
+window.addEventListener('focusout', () => {
+  setTimeout(syncVisualViewport, 80);
+});
 
 if ('serviceWorker' in navigator) {
   const currentBundle = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/index-"]')?.getAttribute('src') ?? '';

@@ -84,10 +84,20 @@
 
   const draftText = $derived($drafts[conversationId] ?? '');
   const composerRows = $derived.by(() => {
+    const narrow = typeof window !== 'undefined' && window.innerWidth < 768;
+    const cols = narrow ? 32 : 60;
+    const cap = narrow ? 5 : 9;
     const lines = draftText.split('\n');
-    const approx = lines.reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / 56)), 0);
-    return Math.min(9, Math.max(1, approx));
+    const approx = lines.reduce((sum, l) => sum + Math.max(1, Math.ceil(l.length / cols)), 0);
+    return Math.min(cap, Math.max(1, approx));
   });
+
+  function onComposerFocus() {
+    if (!stickBottom || !scroller) return;
+    const snap = () => { if (scroller && stickBottom) scroller.scrollTop = scroller.scrollHeight; };
+    setTimeout(snap, 120);
+    setTimeout(snap, 320);
+  }
 
   function setDraft(val: string) {
     drafts.update((all) => ({ ...all, [conversationId]: val }));
@@ -230,6 +240,9 @@
         <span class="truncate">{displayTitle}</span>
       </div>
       <div class="head-sub">
+        {#if taskId}
+          <span class="mobile-only">{projectId}</span>
+        {/if}
         {#if isWorking}
           <span class="truncate">{livePhaseLabel(liveInfo?.phase, liveInfo?.activeTools)}{liveInfo?.startedAt ? ` ${formatElapsed(liveInfo.startedAt, nowTick)}` : ''}</span>
         {:else if isClosed}
@@ -288,6 +301,7 @@
 
 <div class="chat-body">
   <div class="chat-column">
+    <div class="chat-scroll-wrap">
     <div class="chat-scroll" bind:this={scroller} onscroll={updateScrollFlags}>
       <div class="chat-stream">
         {#if room?.before}
@@ -390,6 +404,7 @@
         <span>Jump to latest</span>
       </button>
     {/if}
+    </div>
 
     <div class="composer-dock">
       {#if isClosed}
@@ -405,13 +420,15 @@
             rows={composerRows}
             placeholder="Message {displayTitle}"
             value={draftText}
+            onfocus={onComposerFocus}
             oninput={(e) => setDraft((e.currentTarget as HTMLTextAreaElement).value)}
             onkeydown={onComposerKeydown}
           ></textarea>
           <div class="composer-foot">
             <span class="composer-hint truncate">
               {#if isWorking}
-                Queues until current step ends
+                <span class="desktop-only">Queues until current step ends</span>
+                <span class="mobile-only">Queues next</span>
               {:else}
                 <span class="desktop-only">⌘↵ to send</span>
                 <span class="mobile-only">Ready</span>
