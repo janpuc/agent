@@ -215,3 +215,165 @@ func safeErrorForCode(code ops.Code, receipt ops.Receipt) (int, string) {
 		return http.StatusInternalServerError, "Could not queue the message."
 	}
 }
+
+type taskNewRequest struct {
+	Slug  string `json:"slug"`
+	Brief string `json:"brief"`
+	Model string `json:"model,omitempty"`
+}
+
+type scratchNewRequest struct {
+	Slug  string `json:"slug,omitempty"`
+	Brief string `json:"brief"`
+}
+
+type actionWriteResponse struct {
+	Receipt  ops.Receipt   `json:"receipt"`
+	Replayed bool          `json:"replayed"`
+	Error    *chatWriteErr `json:"error,omitempty"`
+}
+
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, out any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxWriteBody))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(out); err != nil {
+		return false
+	}
+	var extra json.RawMessage
+	return errors.Is(decoder.Decode(&extra), io.EOF)
+}
+
+func (h *liveHandler) requireWriteHeaders(w http.ResponseWriter, r *http.Request, expectedAction string) (string, bool) {
+	if r.Header.Get("X-Cockpit-Action") != expectedAction {
+		h.audit(h.actor(), "request_refused", "refused", auditIDs{})
+		writeError(w, r, http.StatusForbidden, "forbidden", "Action header does not match this route.")
+		return "", false
+	}
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		writeError(w, r, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be application/json.")
+		return "", false
+	}
+	actionID := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+	if !ops.ValidActionID(actionID) {
+		writeError(w, r, http.StatusBadRequest, "invalid", "Idempotency-Key must be a valid ULID.")
+		return "", false
+	}
+	return actionID, true
+}
+
+func (h *liveHandler) executeAction(w http.ResponseWriter, r *http.Request, actionID, op, project, task string, args any) {
+	argsBytes, err := json.Marshal(args)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid", "Could not encode arguments.")
+		return
+	}
+	actor := ops.CockpitActor(h.trustedUser)
+	_, receipt, execErr := h.opsHost().Execute(actor, ops.Request{
+		ActionID: actionID,
+		Op:       op,
+		Args:     argsBytes,
+	})
+	h.audit(h.actor(), op, auditCodeForOps(execErr), auditIDs{
+		ActionID: actionID,
+		Project:  project,
+		Task:     task,
+	})
+	if execErr == nil {
+		status := http.StatusAccepted
+		if receipt.Replayed {
+			status = http.StatusOK
+		}
+		writeJSON(w, r, status, actionWriteResponse{Receipt: receipt, Replayed: receipt.Replayed})
+		return
+	}
+	code := ops.CodeOf(execErr)
+	httpStatus, safeMsg := safeErrorForCode(code, receipt)
+	writeJSON(w, r, httpStatus, actionWriteResponse{
+		Receipt:  receipt,
+		Replayed: receipt.Replayed,
+		Error:    &chatWriteErr{Code: string(code), Message: safeMsg},
+	})
+}
+
+func (h *liveHandler) serveLiveScratchWrite(w http.ResponseWriter, r *http.Request) {
+	actionID, ok := h.requireWriteHeaders(w, r, "scratch.new")
+	if !ok {
+		return
+	}
+	var body scratchNewRequest
+	if !decodeStrictJSON(w, r, &body) || strings.TrimSpace(body.Brief) == "" {
+		writeError(w, r, http.StatusBadRequest, "invalid", "Request body must be a JSON object with brief.")
+		return
+	}
+	h.executeAction(w, r, actionID, "scratch.new", "scratch", body.Slug, ops.ScratchNew{
+		Slug:  strings.TrimSpace(body.Slug),
+		Brief: body.Brief,
+	})
+}
+
+func (h *liveHandler) serveLiveProjectWrite(w http.ResponseWriter, r *http.Request) {
+	rest := strings.TrimPrefix(r.URL.Path, "/api/v1/projects/")
+	parts := strings.Split(rest, "/")
+	if len(parts) == 1 && parts[0] != "" {
+		w.Header().Set("Allow", "GET, HEAD")
+		writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+		return
+	}
+	if len(parts) < 2 || parts[0] == "" {
+		writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
+		return
+	}
+	projectName := parts[0]
+	if !h.knownProject(projectName) {
+		writeError(w, r, http.StatusNotFound, "not_found", "No project matches this id.")
+		return
+	}
+
+	switch {
+	case len(parts) == 2 && parts[1] == "tasks":
+		actionID, ok := h.requireWriteHeaders(w, r, "task.new")
+		if !ok {
+			return
+		}
+		var body taskNewRequest
+		if !decodeStrictJSON(w, r, &body) || strings.TrimSpace(body.Slug) == "" || strings.TrimSpace(body.Brief) == "" {
+			writeError(w, r, http.StatusBadRequest, "invalid", "Request body must include slug and brief.")
+			return
+		}
+		h.executeAction(w, r, actionID, "task.new", projectName, body.Slug, ops.TaskNew{
+			Project: projectName,
+			ID:      strings.TrimSpace(body.Slug),
+			Brief:   body.Brief,
+			Model:   strings.TrimSpace(body.Model),
+		})
+	case len(parts) == 4 && parts[1] == "tasks" && parts[3] == "close":
+		actionID, ok := h.requireWriteHeaders(w, r, "task.close")
+		if !ok {
+			return
+		}
+		taskID := parts[2]
+		h.executeAction(w, r, actionID, "task.close", projectName, taskID, ops.TaskRef{Project: projectName, Task: taskID})
+	case len(parts) == 4 && parts[1] == "tasks" && parts[3] == "restart":
+		actionID, ok := h.requireWriteHeaders(w, r, "task.restart")
+		if !ok {
+			return
+		}
+		taskID := parts[2]
+		h.executeAction(w, r, actionID, "task.restart", projectName, taskID, ops.TaskRef{Project: projectName, Task: taskID})
+	case len(parts) == 2 && parts[1] == "restart":
+		actionID, ok := h.requireWriteHeaders(w, r, "project.restart")
+		if !ok {
+			return
+		}
+		h.executeAction(w, r, actionID, "restart", projectName, "", ops.ProjectRef{Project: projectName})
+	case len(parts) == 2 && parts[1] == "open":
+		actionID, ok := h.requireWriteHeaders(w, r, "project.open")
+		if !ok {
+			return
+		}
+		h.executeAction(w, r, actionID, "open", projectName, "", ops.ProjectRef{Project: projectName})
+	default:
+		writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
+	}
+}

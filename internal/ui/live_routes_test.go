@@ -134,8 +134,8 @@ func TestLiveChatHidesToolArguments(t *testing.T) {
 			t.Errorf("chat output contains %q: %s", leak, body)
 		}
 	}
-	if !strings.Contains(body, "Ran `bash` and 1 other tool") {
-		t.Errorf("tool line missing: %s", body)
+	if !strings.Contains(body, `"tools":[{"name":"bash","count":1},{"name":"other","count":1}]`) {
+		t.Errorf("structured tool steps missing: %s", body)
 	}
 }
 

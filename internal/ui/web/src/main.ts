@@ -5,8 +5,6 @@ import { drafts, updateReady } from './state';
 
 mount(App, { target: document.getElementById('app')! });
 
-// Keep the fixed viewport shell matched to visualViewport so iOS Safari's on-screen keyboard and
-// dynamic address bar shrink the shell instead of panning or scrolling the document.
 function syncVisualViewport() {
   const vv = window.visualViewport;
   const height = Math.floor(vv ? vv.height : window.innerHeight);
@@ -24,9 +22,6 @@ window.visualViewport?.addEventListener('scroll', syncVisualViewport);
 window.addEventListener('resize', syncVisualViewport);
 window.addEventListener('orientationchange', syncVisualViewport);
 
-// Register service worker for app-shell caching. After a worker activates and claims windows, it
-// posts its build SHELL list: if this tab's hashed bundle is in that list it is already current,
-// otherwise reload cleanly unless the operator has an unsent draft.
 if ('serviceWorker' in navigator) {
   const currentBundle = document.querySelector<HTMLScriptElement>('script[type="module"][src^="/assets/index-"]')?.getAttribute('src') ?? '';
   let reloading = false;
@@ -34,7 +29,7 @@ if ('serviceWorker' in navigator) {
     if (!currentBundle || reloading || event.data?.type !== 'cockpit-sw-active') return;
     const shell = event.data.shell;
     if (Array.isArray(shell) && shell.includes(currentBundle)) return;
-    const hasDraft = Object.values(get(drafts)).some(value => value.trim().length > 0);
+    const hasDraft = Object.values(get(drafts)).some((value) => value.trim().length > 0);
     if (hasDraft) {
       updateReady.set(true);
       return;

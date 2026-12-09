@@ -18,6 +18,7 @@ import (
 
 	"github.com/janpuc/agent/internal/registry"
 	"github.com/janpuc/agent/internal/ui/view"
+	ws "github.com/janpuc/agent/internal/workspace"
 )
 
 const liveEventStreams = 16
@@ -234,10 +235,22 @@ func (h *liveHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		h.serveSnapshot(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/projects/"):
-		if !allowGetHead(w, r) {
+		switch r.Method {
+		case http.MethodGet, http.MethodHead:
+			h.serveLiveProject(w, r)
+		case http.MethodPost:
+			h.serveLiveProjectWrite(w, r)
+		default:
+			w.Header().Set("Allow", "GET, HEAD, POST")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
+		}
+	case r.URL.Path == "/api/v1/scratch":
+		if r.Method != http.MethodPost {
+			w.Header().Set("Allow", "POST")
+			writeError(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed.")
 			return
 		}
-		h.serveLiveProject(w, r)
+		h.serveLiveScratchWrite(w, r)
 	case strings.HasPrefix(r.URL.Path, "/api/v1/conversations/"):
 		switch r.Method {
 		case http.MethodGet, http.MethodHead:
@@ -339,9 +352,9 @@ func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 	}
 	now := h.now()
 	upcoming, completed := h.liveToday(now, "")
-	writeJSON(w, r, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"mode":         "live",
-		"capabilities": map[string]any{"read": true, "write": true, "terminalSnapshot": false, "terminalControl": false},
+		"capabilities": map[string]any{"read": true, "write": true, "actions": true, "terminalSnapshot": false, "terminalControl": false},
 		"observedAt":   now.UTC().Format(time.RFC3339),
 		"eventCursor":  fmt.Sprintf("live:%d", now.Unix()),
 		"timeZone":     "Europe/Warsaw",
@@ -352,10 +365,14 @@ func (h *liveHandler) serveSnapshot(w http.ResponseWriter, r *http.Request) {
 			"changes":    []any{},
 			"upcoming":   upcoming,
 			"completed":  completed,
-			"coverage":   "Live on this host. Schedules and waiting tasks are read from this host. Changes since your last look are not reported yet.",
+			"coverage":   "Live on this host.",
 		},
 		"notifications": []any{},
-	})
+	}
+	if obs, stale, pools, ok := h.usagePools(); ok && obs != "" {
+		resp["usage"] = uiHostUsage{ObservedAt: obs, Stale: stale, Pools: pools}
+	}
+	writeJSON(w, r, http.StatusOK, resp)
 }
 
 func (h *liveHandler) serveLiveProject(w http.ResponseWriter, r *http.Request) {
@@ -400,6 +417,16 @@ func (h *liveHandler) serveLiveProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, r, http.StatusOK, uiNote{ID: note.ID, Title: note.Name, Name: note.Name, Markdown: note.Content})
+	case "diffs":
+		if len(parts) != 2 {
+			writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
+			return
+		}
+		diffs := view.ReadProjectDiffs(h.vh, projectName)
+		if diffs == nil {
+			diffs = []view.RepoDiff{}
+		}
+		writeJSON(w, r, http.StatusOK, diffs)
 	default:
 		writeError(w, r, http.StatusNotFound, "not_found", "No resource at this path.")
 	}
@@ -421,6 +448,10 @@ func (h *liveHandler) serveProjectDetail(w http.ResponseWriter, r *http.Request,
 	tasks, open := h.liveTasksWithAttention(name, attention)
 	project := h.liveOneProject(name, attention, open)
 	upcoming, _ := h.liveToday(h.now(), name)
+	members := view.ListMembers(h.vh, name)
+	if members == nil {
+		members = []view.MemberSummary{}
+	}
 	detail := map[string]any{
 		"project":    project,
 		"observedAt": h.now().UTC().Format(time.RFC3339),
@@ -429,6 +460,7 @@ func (h *liveHandler) serveProjectDetail(w http.ResponseWriter, r *http.Request,
 		"tasks":      tasks,
 		"requests":   h.liveRequests(name),
 		"notes":      h.liveNotes(name),
+		"members":    members,
 		"files":      []any{},
 		"diffs":      []any{},
 		"schedules":  upcoming,
@@ -522,9 +554,25 @@ func (h *liveHandler) serveLiveChat(w http.ResponseWriter, r *http.Request) {
 		if title, status, ok := h.liveOneTask(projectName, task); ok {
 			page["title"], page["status"] = title, status
 		}
+		running := page["status"] != "closed" && ws.RunningTask(filepath.Join(h.vh.Root, projectName), task)
+		if live := h.liveStatus(projectName, task, running); live != nil {
+			page["live"] = live
+			if live.State == "working" && page["status"] != "closed" {
+				page["status"] = "working"
+			}
+			if model == "" && live.Model != "" {
+				page["model"] = live.Model
+			}
+		}
 	} else {
 		p := h.liveOneProject(projectName, h.liveAttention(), 0)
 		page["status"] = p.Status
+		if p.Live != nil {
+			page["live"] = p.Live
+		}
+		if model == "" && p.Model != "" {
+			page["model"] = p.Model
+		}
 	}
 	if hasMore && oldest > 0 {
 		page["beforeCursor"] = strconv.FormatInt(oldest, 10)

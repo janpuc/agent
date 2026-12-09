@@ -15,7 +15,7 @@ import (
 )
 
 // defaultWatchInterval is how often an open event stream looks for changes.
-const defaultWatchInterval = 2 * time.Second
+const defaultWatchInterval = 1 * time.Second
 
 // liveWatch is what an event stream compares between polls: one fingerprint of the snapshot
 // resources and, per conversation, the size and modification time of its session file. Only
@@ -114,13 +114,18 @@ func (h *liveHandler) watchChat(chats map[string]string, project, task string, n
 		}
 	}
 	mailSig := view.MailboxFingerprint(h.vh.Root, project, task)
-	if sessionSig == "" && mailSig == "" {
+	liveSig := view.LiveStatusFingerprint(h.vh.Root, project, task)
+	if sessionSig == "" && mailSig == "" && liveSig == "" {
 		return active
 	}
 	sig := sessionSig
 	if mailSig != "" {
 		sum := sha256.Sum256([]byte(mailSig))
 		sig += "." + hex.EncodeToString(sum[:6])
+	}
+	if liveSig != "" {
+		sum := sha256.Sum256([]byte(liveSig))
+		sig += ".l" + hex.EncodeToString(sum[:6])
 	}
 	chats[conversationID(project, task)] = sig
 	return active

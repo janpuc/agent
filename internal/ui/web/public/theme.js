@@ -1,10 +1,13 @@
-// Run before the stylesheets so the saved scheme applies on the first paint.
+// Run before stylesheets so saved scheme applies on first paint with zero flash.
 (() => {
   let saved;
-  try { saved = localStorage.getItem('agent-cockpit.theme'); } catch { /* Use the system scheme. */ }
+  try { saved = localStorage.getItem('agent-cockpit.theme'); } catch { /* ignore */ }
   const explicit = saved === 'light' || saved === 'dark';
   if (explicit) document.documentElement.dataset.theme = saved;
   const dark = explicit ? saved === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
-  document.querySelector('meta[name="color-scheme"]').content = dark ? 'dark' : 'light';
-  document.querySelector('meta[name="theme-color"]').content = dark ? '#0B0C0F' : '#F5F6F8';
+  const cs = document.querySelector('meta[name="color-scheme"]');
+  if (cs) cs.content = dark ? 'dark' : 'light';
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
+    m.content = dark ? '#09090B' : '#FAFAF9';
+  });
 })();

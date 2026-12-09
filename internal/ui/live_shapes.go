@@ -46,13 +46,26 @@ func splitConversation(id string) (string, string, bool) {
 	return project, task, registry.ValidName(project)
 }
 
+type uiOpenTask struct {
+	ID             string           `json:"id"`
+	Title          string           `json:"title"`
+	Status         string           `json:"status"`
+	ConversationID string           `json:"conversationId"`
+	Live           *view.LiveStatus `json:"live,omitempty"`
+}
+
 type uiProject struct {
-	ID             string `json:"id"`
-	Title          string `json:"title"`
-	Status         string `json:"status"`
-	Summary        string `json:"summary"`
-	ConversationID string `json:"conversationId,omitempty"`
-	LastActivityAt string `json:"lastActivityAt,omitempty"`
+	ID             string           `json:"id"`
+	Title          string           `json:"title"`
+	Status         string           `json:"status"`
+	Summary        string           `json:"summary"`
+	ConversationID string           `json:"conversationId,omitempty"`
+	LastActivityAt string           `json:"lastActivityAt,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	OpenTasks      int              `json:"openTasks,omitempty"`
+	NeedsCount     int              `json:"needsCount,omitempty"`
+	Live           *view.LiveStatus `json:"live,omitempty"`
+	Tasks          []uiOpenTask     `json:"tasks,omitempty"`
 }
 
 type uiTimelineItem struct {
@@ -78,12 +91,14 @@ type uiAttention struct {
 }
 
 type uiTask struct {
-	ID             string `json:"id"`
-	Title          string `json:"title"`
-	Status         string `json:"status"`
-	Column         string `json:"column"`
-	Summary        string `json:"summary"`
-	ConversationID string `json:"conversationId,omitempty"`
+	ID             string           `json:"id"`
+	Title          string           `json:"title"`
+	Status         string           `json:"status"`
+	Column         string           `json:"column"`
+	Summary        string           `json:"summary"`
+	ConversationID string           `json:"conversationId,omitempty"`
+	Model          string           `json:"model,omitempty"`
+	Live           *view.LiveStatus `json:"live,omitempty"`
 }
 
 type uiPool struct {
@@ -103,12 +118,18 @@ type uiUsage struct {
 	Pools       []uiPool `json:"pools"`
 }
 
+type uiToolStep struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
 type uiMessage struct {
-	ID       string `json:"id"`
-	At       string `json:"at"`
-	Role     string `json:"role"`
-	Markdown string `json:"markdown"`
-	Heading  string `json:"heading,omitempty"`
+	ID       string       `json:"id"`
+	At       string       `json:"at"`
+	Role     string       `json:"role"`
+	Markdown string       `json:"markdown"`
+	Heading  string       `json:"heading,omitempty"`
+	Tools    []uiToolStep `json:"tools,omitempty"`
 }
 
 // uiHostUsage is the host-wide usage resource.
@@ -266,8 +287,47 @@ func (h *liveHandler) projectSessionModTime(project string) time.Time {
 	return info.ModTime().UTC()
 }
 
-// sessionActive reports whether the project's own session wrote within recentActivity.
+func (h *liveHandler) clockNow() time.Time {
+	if h.now != nil {
+		return h.now()
+	}
+	return time.Now()
+}
+
+// liveStatus returns the verified live.json status for a project or task when present.
+func (h *liveHandler) liveStatus(project, task string, running bool) *view.LiveStatus {
+	st, ok := view.ReadLiveStatus(h.vh.Root, project, task, running, h.clockNow())
+	if !ok {
+		return nil
+	}
+	return &st
+}
+
+// configuredModel returns the registry default model for a project (shortened to provider/id).
+func (h *liveHandler) configuredModel(project string) string {
+	if h.vh.Registry == nil {
+		return ""
+	}
+	m := h.vh.Registry.Projects[project].Model
+	if m == "" {
+		m = h.vh.Registry.Defaults.Model
+	}
+	return retained(m, 80)
+}
+
+// sessionActive reports whether the project's own session is currently working: live.json is
+// authoritative when present and fresh, otherwise fall back to recent session mtime.
 func (h *liveHandler) sessionActive(project string) bool {
+	if st := h.liveStatus(project, "", true); st != nil {
+		if st.State == "working" {
+			return true
+		}
+		if st.UpdatedAt != "" {
+			if t, err := time.Parse(time.RFC3339, st.UpdatedAt); err == nil && h.clockNow().Sub(t) < 15*time.Minute {
+				return false
+			}
+		}
+	}
 	mod := h.projectSessionModTime(project)
 	return !mod.IsZero() && h.now().Sub(mod) < recentActivity
 }
@@ -342,11 +402,25 @@ func (h *liveHandler) liveProjectsWithAttention(attention []uiAttention) ([]uiPr
 	hasTasks := make(map[string]bool, len(projects))
 	for _, p := range projects {
 		open := 0
+		var openTasks []uiOpenTask
 		if p.HasTask {
 			hasTasks[p.ID] = true
-			open = view.CountOpenTasks(h.vh, p.ID)
+			tasks, openCount := h.liveTasksWithAttention(p.ID, attention)
+			open = openCount
+			for _, t := range tasks {
+				if t.Column != "closed" {
+					openTasks = append(openTasks, uiOpenTask{
+						ID:             t.ID,
+						Title:          t.Title,
+						Status:         t.Status,
+						ConversationID: t.ConversationID,
+						Live:           t.Live,
+					})
+				}
+			}
 		}
 		running := p.Status == "working"
+		live := h.liveStatus(p.ID, "", running)
 		status, rank := "idle", 3
 		if open > 0 {
 			rank = 2
@@ -362,6 +436,10 @@ func (h *liveHandler) liveProjectsWithAttention(attention []uiAttention) ([]uiPr
 		if waiting[p.ID] > 0 && status != "stopped" {
 			rank = 0
 		}
+		model := h.configuredModel(p.ID)
+		if live != nil && live.Model != "" {
+			model = live.Model
+		}
 		rows = append(rows, row{uiProject{
 			ID:             p.ID,
 			Title:          p.Name,
@@ -369,6 +447,11 @@ func (h *liveHandler) liveProjectsWithAttention(attention []uiAttention) ([]uiPr
 			Summary:        projectSummary(p.Status == "archived", waiting[p.ID], open, running),
 			ConversationID: p.ID,
 			LastActivityAt: h.projectLastActivity(p.ID, attention),
+			Model:          model,
+			OpenTasks:      open,
+			NeedsCount:     waiting[p.ID],
+			Live:           live,
+			Tasks:          openTasks,
 		}, rank})
 	}
 	sort.Slice(rows, func(i, j int) bool {
@@ -396,6 +479,7 @@ func (h *liveHandler) liveOneProject(name string, attention []uiAttention, open 
 			waiting++
 		}
 	}
+	live := h.liveStatus(name, "", running)
 	status := "idle"
 	switch {
 	case archived:
@@ -405,6 +489,10 @@ func (h *liveHandler) liveOneProject(name string, attention []uiAttention, open 
 	case waiting > 0:
 		status = "waiting"
 	}
+	model := h.configuredModel(name)
+	if live != nil && live.Model != "" {
+		model = live.Model
+	}
 	return uiProject{
 		ID:             name,
 		Title:          name,
@@ -412,6 +500,10 @@ func (h *liveHandler) liveOneProject(name string, attention []uiAttention, open 
 		Summary:        projectSummary(archived, waiting, open, running),
 		ConversationID: name,
 		LastActivityAt: h.projectLastActivity(name, attention),
+		Model:          model,
+		OpenTasks:      open,
+		NeedsCount:     waiting,
+		Live:           live,
 	}
 }
 
@@ -718,9 +810,18 @@ func (h *liveHandler) liveTasksWithAttention(project string, attention []uiAtten
 			summary = t.Ticket + ", " + summary
 		}
 		running := column != "closed" && ws.RunningTask(folder, t.ID)
+		live := h.liveStatus(project, t.ID, running)
 		// An open decision or blocker outranks a reply that offers to close.
 		ready := column == "needs-you" && !deciding[id] && h.closeReady(project, t.ID)
-		list = append(list, uiTask{ID: t.ID, Title: clipTitle(taskTitle(t.ID, t.Title), 160), Status: taskStatus(column, running, ready), Column: column, Summary: summary, ConversationID: id})
+		st := taskStatus(column, running, ready)
+		if live != nil && live.State == "working" && column != "closed" {
+			st = "working"
+		}
+		var taskModel string
+		if live != nil && live.Model != "" {
+			taskModel = live.Model
+		}
+		list = append(list, uiTask{ID: t.ID, Title: clipTitle(taskTitle(t.ID, t.Title), 160), Status: st, Column: column, Summary: summary, ConversationID: id, Model: taskModel, Live: live})
 	}
 	return list, open
 }
@@ -796,11 +897,12 @@ func liveMessages(messages []view.Message) []uiMessage {
 			if text == "" {
 				continue
 			}
+			var tools []uiToolStep
 			if len(ran) > 0 {
-				text = toolLine(ran) + "\n\n" + text
+				tools = toolSteps(ran)
 				ran = nil
 			}
-			out = uiMessage{ID: id, At: at, Role: "assistant", Markdown: text}
+			out = uiMessage{ID: id, At: at, Role: "assistant", Markdown: text, Tools: tools}
 		case "compaction":
 			out = uiMessage{ID: id, At: at, Role: "system", Markdown: "Earlier turns were compacted into a summary."}
 		default:
@@ -825,7 +927,36 @@ func partText(parts []view.Part) string {
 
 // knownTools are the tool names the chat may show. Any other tool, such as an MCP or extension
 // tool, is counted and not named.
-var knownTools = map[string]bool{"read": true, "edit": true, "write": true, "bash": true, "grep": true, "find": true, "ls": true}
+var knownTools = map[string]bool{
+	"read": true, "edit": true, "write": true, "bash": true, "grep": true, "find": true, "ls": true,
+	"codemode": true, "web_search": true, "fetch_content": true, "source_check": true, "get_search_content": true,
+	"subagent": true, "memory_recall": true, "memory_remember": true, "memory_briefing": true, "usage_status": true,
+}
+
+// toolSteps groups known tools with their call counts and aggregates unknown tools as "other".
+func toolSteps(names []string) []uiToolStep {
+	var order []string
+	counts := map[string]int{}
+	other := 0
+	for _, name := range names {
+		if !knownTools[name] {
+			other++
+			continue
+		}
+		if counts[name] == 0 {
+			order = append(order, name)
+		}
+		counts[name]++
+	}
+	out := make([]uiToolStep, 0, len(order)+1)
+	for _, name := range order {
+		out = append(out, uiToolStep{Name: name, Count: counts[name]})
+	}
+	if other > 0 {
+		out = append(out, uiToolStep{Name: "other", Count: other})
+	}
+	return out
+}
 
 // toolLine names the known tools a turn ran, once each, and counts the rest.
 func toolLine(names []string) string {

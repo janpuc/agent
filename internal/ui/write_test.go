@@ -210,3 +210,25 @@ func TestLiveChatWriteProjectAndTaskEndToEnd(t *testing.T) {
 		t.Fatalf("raw ops error leaked over HTTP: %s", cw.Body.String())
 	}
 }
+
+func TestLiveActionWriteSecurityGate(t *testing.T) {
+	h, _ := liveFixture(t)
+	// Mismatched X-Cockpit-Action must be refused with 403.
+	req := gatedRequest("POST", "/api/v1/projects/atlas/restart", "{}")
+	req.Header.Set("X-Cockpit-Action", "wrong.action")
+	req.Header.Set("Idempotency-Key", ops.NewActionID())
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("wrong action answered %d, want 403", w.Code)
+	}
+	// Invalid ULID must be refused with 400.
+	req2 := gatedRequest("POST", "/api/v1/projects/atlas/tasks", `{"slug":"demo","brief":"hello"}`)
+	req2.Header.Set("X-Cockpit-Action", "task.new")
+	req2.Header.Set("Idempotency-Key", "not-a-ulid")
+	w2 := httptest.NewRecorder()
+	h.ServeHTTP(w2, req2)
+	if w2.Code != http.StatusBadRequest {
+		t.Fatalf("invalid ulid answered %d, want 400", w2.Code)
+	}
+}

@@ -67,10 +67,6 @@ func Loop(h Host, name, task string) (int, error) {
 		return 0, err
 	}
 	defer lock.Close()
-	env, cwd, err := environment(h, name, task, folder, state)
-	if err != nil {
-		return 0, err
-	}
 	// The terminal delivers SIGINT to Pi directly. The runner stays out of the way while it runs.
 	if task == "" {
 		if _, err := consumeRotation(folder, true); err != nil {
@@ -84,6 +80,16 @@ func Loop(h Host, name, task string) (int, error) {
 		// A restart marker left before this launch is stale. Writer commands and the extension
 		// write one during a run, and the check after Pi exits relaunches it.
 		if err := os.Remove(filepath.Join(state, "restart-requested")); err != nil && !os.IsNotExist(err) {
+			return 0, err
+		}
+		// Reload the registry on each launch so agent restart picks up model and provider edits.
+		if fresh, err := registry.Load(h.Home); err == nil && fresh != nil {
+			if _, ok := fresh.Projects[name]; ok {
+				h.Registry = fresh
+			}
+		}
+		env, cwd, err := environment(h, name, task, folder, state)
+		if err != nil {
 			return 0, err
 		}
 		generation := 1
