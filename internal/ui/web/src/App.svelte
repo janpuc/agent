@@ -10,7 +10,7 @@
   import CommandPalette from './components/CommandPalette.svelte';
   import ActionModal from './components/ActionModal.svelte';
   import NoteReader from './components/NoteReader.svelte';
-  import { connectEvents, health, loadSnapshot } from './api';
+  import { connectEvents, health, loadSnapshot, resumeConnection } from './api';
   import {
     actionModal,
     activeNote,
@@ -81,12 +81,12 @@
     {:else if $health === 'stale'}
       <div class="top-notice stale">
         <span>Connection paused. Showing last received state.</span>
-        <button type="button" class="btn subtle sm" onclick={() => void loadSnapshot()}>Retry</button>
+        <button type="button" class="btn subtle sm" onclick={() => resumeConnection()}>Retry</button>
       </div>
     {:else if $health === 'unavailable'}
       <div class="top-notice stale">
         <span>Could not reach Rex on aether.</span>
-        <button type="button" class="btn subtle sm" onclick={() => void loadSnapshot()}>Retry</button>
+        <button type="button" class="btn subtle sm" onclick={() => resumeConnection()}>Retry</button>
       </div>
     {/if}
 

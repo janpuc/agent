@@ -413,24 +413,69 @@ export async function createScratch(brief: string, slug?: string) {
 
 let eventSource: EventSource | null = null;
 let activeRoomGetter: () => string = () => '';
+let staleTimer: ReturnType<typeof setTimeout> | undefined;
+let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
+let reconnectBackoff = 1000;
+let stopped = false;
 
-export function connectEvents(getActiveRoom: () => string) {
-  activeRoomGetter = getActiveRoom;
+function clearTimers() {
+  if (staleTimer) { clearTimeout(staleTimer); staleTimer = undefined; }
+  if (reconnectTimer) { clearTimeout(reconnectTimer); reconnectTimer = undefined; }
+}
+
+function closeStream() {
   if (eventSource) {
     eventSource.close();
     eventSource = null;
   }
+  sseConnected.set(false);
+}
+
+function openStream() {
+  if (stopped) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  closeStream();
+  clearTimeout(reconnectTimer);
+  reconnectTimer = undefined;
+
   const es = new EventSource('/api/v1/events');
   eventSource = es;
 
   es.onopen = () => {
+    if (eventSource !== es) return;
+    reconnectBackoff = 1000;
+    if (staleTimer) { clearTimeout(staleTimer); staleTimer = undefined; }
     sseConnected.set(true);
-    if (get(health) !== 'ready') void loadSnapshot();
+    health.set('ready');
   };
 
   es.onerror = () => {
+    if (eventSource !== es || stopped) return;
     sseConnected.set(false);
-    if (get(snapshot)) health.set('stale');
+    // Never flash "Connection paused" while backgrounded or during brief iOS wake reconnects.
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      closeStream();
+      return;
+    }
+    if (!staleTimer && get(snapshot)) {
+      const delay = typeof navigator !== 'undefined' && navigator.onLine === false ? 500 : 5000;
+      staleTimer = setTimeout(() => {
+        staleTimer = undefined;
+        if (!get(sseConnected) && get(snapshot) && document.visibilityState !== 'hidden') {
+          health.set('stale');
+        }
+      }, delay);
+    }
+    // iOS Safari often moves a background-killed EventSource straight to CLOSED and stops retrying.
+    if (es.readyState === EventSource.CLOSED) {
+      closeStream();
+      const wait = reconnectBackoff;
+      reconnectBackoff = Math.min(8000, reconnectBackoff * 2);
+      reconnectTimer = setTimeout(() => {
+        reconnectTimer = undefined;
+        openStream();
+      }, wait);
+    }
   };
 
   es.addEventListener('resource.changed', () => {
@@ -448,14 +493,61 @@ export function connectEvents(getActiveRoom: () => string) {
       if (hint?.id && (hint.id === activeRoomGetter() || get(rooms)[hint.id])) {
         void refreshConversation(hint.id);
       }
-      // Refresh snapshot lightly so working/live indicators stay exact.
       void loadSnapshot();
     } catch { /* ignore */ }
   });
+}
+
+export function resumeConnection() {
+  if (stopped) return;
+  reconnectBackoff = 1000;
+  if (staleTimer) { clearTimeout(staleTimer); staleTimer = undefined; }
+  if (!eventSource || eventSource.readyState === EventSource.CLOSED || !get(sseConnected)) {
+    openStream();
+  }
+  void loadSnapshot();
+  const active = activeRoomGetter();
+  if (active) {
+    void refreshConversation(active);
+    const { projectId } = splitConvId(active);
+    if (get(projects)[projectId]) void loadProject(projectId);
+  }
+}
+
+export function connectEvents(getActiveRoom: () => string) {
+  activeRoomGetter = getActiveRoom;
+  stopped = false;
+  openStream();
+
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') {
+      // Cleanly suspend on iOS screen lock so Safari never fires an error banner when waking up.
+      clearTimers();
+      closeStream();
+    } else {
+      resumeConnection();
+    }
+  };
+  const onPageHide = () => {
+    clearTimers();
+    closeStream();
+  };
+  const onWake = () => {
+    if (document.visibilityState !== 'hidden') resumeConnection();
+  };
+
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('pagehide', onPageHide);
+  window.addEventListener('pageshow', onWake);
+  window.addEventListener('online', onWake);
 
   return () => {
-    es.close();
-    if (eventSource === es) eventSource = null;
-    sseConnected.set(false);
+    stopped = true;
+    clearTimers();
+    closeStream();
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('pagehide', onPageHide);
+    window.removeEventListener('pageshow', onWake);
+    window.removeEventListener('online', onWake);
   };
 }
